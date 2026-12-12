@@ -11,6 +11,7 @@ import type {
   Order,
   OrderStatus,
   Place,
+  PlaceCategoryDef,
   PublicMerchant,
   ServiceCategory,
   ServiceStatus,
@@ -55,6 +56,9 @@ export interface DataProvider {
   listCategories(includeInactive?: boolean): Promise<ServiceCategory[]>;
   getServiceStatus(): Promise<ServiceStatus>;
   searchPlaces(query: string, limit?: number): Promise<Place[]>;
+  /** Public directory listing for the booking picker (optionally one category). */
+  browsePlaces(category?: string, limit?: number): Promise<Place[]>;
+  listPlaceCategories(includeInactive?: boolean): Promise<PlaceCategoryDef[]>;
   getPublicMerchant(publicId: string): Promise<PublicMerchant | null>;
   createOrder(input: NewOrderInput): Promise<CreatedOrder>;
   getGuestOrders(accessTokens: string[]): Promise<GuestOrderView[]>;
@@ -87,6 +91,10 @@ export interface DataProvider {
   listPlaces(): Promise<Place[]>;
   savePlace(p: Place): Promise<Place>;
   deletePlace(id: string): Promise<void>;
+  savePlaceCategory(c: PlaceCategoryDef): Promise<PlaceCategoryDef>;
+  deletePlaceCategory(id: string): Promise<void>;
+  /** Resolve a Google Maps short link to coordinates (needs the backend). */
+  resolveMapsLink?(url: string): Promise<{ lat: number; lng: number; name?: string } | null>;
 
   listMerchants(): Promise<Merchant[]>;
   saveMerchant(m: Merchant): Promise<Merchant>;

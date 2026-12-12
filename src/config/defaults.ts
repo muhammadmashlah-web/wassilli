@@ -1,4 +1,4 @@
-import type { BusinessSettings, ServiceCategory } from '@/types/domain';
+import type { BusinessSettings, PlaceCategoryDef, ServiceCategory } from '@/types/domain';
 
 /**
  * Default business configuration.
@@ -60,3 +60,19 @@ export const DEFAULT_CATEGORIES: Omit<ServiceCategory, 'id'>[] = [
   { name: 'توصيل مجدول', icon: 'calendar-clock', kind: 'scheduled', active: true, sortOrder: 7, description: 'حدد موعد مسبق' },
   { name: 'طلب خاص', icon: 'sparkles', kind: 'custom', active: true, sortOrder: 8, description: 'احكيلنا شو بدك' },
 ];
+
+/** Built-in place categories (seeded; the admin can rename, hide or add more). */
+export const DEFAULT_PLACE_CATEGORIES: PlaceCategoryDef[] = [
+  ['shop', 'محل تجاري', 'store'],
+  ['supermarket', 'سوبرماركت', 'shopping-cart'],
+  ['restaurant', 'مطعم', 'utensils'],
+  ['pharmacy', 'صيدلية', 'pill'],
+  ['lab', 'مخبر تحاليل', 'flask'],
+  ['hospital', 'مشفى', 'hospital'],
+  ['clothing', 'ألبسة', 'shirt'],
+  ['shein', 'مكتب شي إن', 'shopping-bag'],
+  ['engineering', 'مكتب هندسي', 'building'],
+  ['school', 'مدرسة', 'school'],
+  ['landmark', 'معلم عام', 'landmark'],
+  ['other', 'غير ذلك', 'map-pin'],
+].map(([id, name, icon], i) => ({ id, name, icon, sortOrder: i + 1, active: true }));
