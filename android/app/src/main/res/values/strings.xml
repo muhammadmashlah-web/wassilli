@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">وصّللي</string>
+    <string name="title_activity_main">وصّللي</string>
+    <string name="package_name">com.wassilli.delivery</string>
+    <string name="custom_url_scheme">com.wassilli.delivery</string>
+</resources>

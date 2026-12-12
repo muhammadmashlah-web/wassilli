@@ -1,0 +1,123 @@
+@import 'tailwindcss';
+@import '@fontsource/tajawal/400.css';
+@import '@fontsource/tajawal/500.css';
+@import '@fontsource/tajawal/700.css';
+@import '@fontsource/tajawal/800.css';
+
+/* ---------- Design tokens ---------- */
+@theme {
+  --font-sans: 'Tajawal', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --color-brand: #ff6b00;
+  --color-brand-dark: #e85d04;
+  --color-brand-50: #fff4eb;
+  --color-brand-100: #ffe3cc;
+  --color-bg: #f7f8fa;
+  --color-card: #ffffff;
+  --color-ink: #17212b;
+  --color-muted: #6b7280;
+  --color-line: #e5e7eb;
+  --color-success: #16a34a;
+  --color-danger: #dc2626;
+  --color-warning: #f59e0b;
+  --color-info: #2563eb;
+  --radius-card: 1.25rem;
+  --shadow-soft: 0 1px 2px rgb(23 33 43 / 0.04), 0 4px 16px rgb(23 33 43 / 0.06);
+  --shadow-lift: 0 8px 30px rgb(23 33 43 / 0.12);
+}
+
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --nav-h: 64px;
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+body {
+  @apply bg-bg font-sans text-ink antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+  text-rendering: optimizeLegibility;
+}
+
+/* numbers & phones stay LTR inside RTL text */
+.ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}
+
+.pt-safe {
+  padding-top: var(--safe-top);
+}
+.pb-safe {
+  padding-bottom: var(--safe-bottom);
+}
+.pb-nav {
+  padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + 16px);
+}
+.bottom-nav-offset {
+  bottom: calc(var(--nav-h) + var(--safe-bottom));
+}
+
+@layer components {
+  .card {
+    @apply rounded-[var(--radius-card)] bg-card shadow-[var(--shadow-soft)];
+  }
+  .input {
+    @apply block min-h-12 w-full rounded-xl border border-line bg-white px-3.5 py-3 text-[15px] text-ink placeholder:text-muted/70 transition outline-none focus:border-brand focus:ring-4 focus:ring-brand/15 disabled:bg-gray-50;
+  }
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-ink;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium;
+  }
+}
+
+/* Leaflet tweaks */
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: #eef0f3;
+}
+.leaflet-control-attribution {
+  font-size: 10px !important;
+  direction: ltr;
+}
+.wassilli-pin {
+  background: none;
+  border: none;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-sheet {
+  animation: sheet-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.animate-fade {
+  animation: fade-in 0.18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet,
+  .animate-fade {
+    animation: none;
+  }
+}
