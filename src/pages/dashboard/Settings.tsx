@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Save, RotateCcw } from 'lucide-react';
+import { Save, RotateCcw, Send } from 'lucide-react';
+import { buildOrderMessage, waLink } from '@/integrations/whatsapp';
+import { openExternal } from '@/native/platform';
+import type { Order } from '@/types/domain';
 import { useApp, useProvider } from '@/app/AppContext';
 import type { BusinessSettings } from '@/types/domain';
 import { Button, Card, ConfirmDialog, Input, Notice, Textarea, Toggle } from '@/components/ui';
@@ -67,6 +70,19 @@ export default function Settings() {
       <Card className="space-y-3 p-4">
         <p className="font-bold">التواصل</p>
         <Input label="رقم واتساب الشغل" optional type="tel" dir="ltr" className="text-right" value={s.whatsappNumber} onChange={(e) => up({ whatsappNumber: e.target.value })} hint={s.whatsappNumber && normalizePhone(s.whatsappNumber) ? `رح يتسجل: ${formatPhone(s.whatsappNumber)}` : 'مثال: 0933123456 أو +963933123456. إذا فاضي، ما منفتح واتساب لأي رقم.'} />
+        <Button
+          variant="secondary"
+          block
+          icon={<Send className="size-5" />}
+          disabled={!normalizePhone(s.whatsappNumber || '')}
+          onClick={() => {
+            const url = waLink(s.whatsappNumber, `[رسالة تجربة]\n${buildOrderMessage(SAMPLE_ORDER)}`);
+            if (url) openExternal(url);
+          }}
+        >
+          جرّب رسالة طلب على هالرقم
+        </Button>
+        <p className="text-[12px] text-muted">بيفتح واتساب برسالة طلب تجريبية بنفس الصيغة اللي بتوصلك من الزبائن. الرسالة ما بتنبعت إلا إذا ضغطت «إرسال».</p>
         <Input label="رقم الهاتف للاتصال" optional type="tel" dir="ltr" className="text-right" value={s.contactPhone} onChange={(e) => up({ contactPhone: e.target.value })} />
       </Card>
 
@@ -164,3 +180,16 @@ export default function Settings() {
     </div>
   );
 }
+
+/** Clearly-labelled sample used only by the "try a message" button. */
+const SAMPLE_ORDER = {
+  ref: 'W-TEST-0001',
+  categoryName: 'توصيل طرد أو غرض',
+  categoryKind: 'parcel',
+  customer: { name: 'زبون تجريبي', phone: '963900000000' },
+  pickup: { name: 'محل تجريبي', phone: '', neighborhood: 'مكان الاستلام', street: 'أقرب معلم', details: '' },
+  dropoff: { name: 'مستلم تجريبي', phone: '', neighborhood: 'مكان التسليم', street: 'أقرب معلم', details: '' },
+  schedule: { mode: 'asap' },
+  details: { description: 'كرتونة صغيرة (تجربة)', size: 'small', fragile: false, feePayer: 'sender' },
+  currency: 'ل.س',
+} as unknown as Order;

@@ -100,8 +100,8 @@ await page.getByText('تمام! انسجل طلبك').waitFor({ timeout: 10000 }
 ok('order saved after reconnect (auto retry)', true);
 const ref = (await page.locator('p.ltr').first().textContent()).trim();
 ok('human readable reference shown', /^WS-\d{6}$/.test(ref), ref);
-ok('WhatsApp not configured -> no fake number, copy fallback', await page.getByText('رقم الواتساب تبع الخدمة لسا ما انضاف').isVisible() && await page.getByRole('button', { name: 'نسخ الرسالة' }).isVisible());
-await page.screenshot({ path: 'screenshots/order-sent-no-wa.png', fullPage: true });
+ok('business WhatsApp configured -> open WhatsApp + copy fallback', await page.getByRole('button', { name: /افتح واتساب/ }).isVisible() && await page.getByRole('button', { name: 'نسخ الرسالة' }).isVisible());
+await page.screenshot({ path: 'screenshots/order-sent.png', fullPage: true });
 
 // ---- My orders (guest)
 await page.getByRole('navigation', { name: 'التنقل الرئيسي' }).getByRole('link', { name: 'طلباتي' }).click();
@@ -199,7 +199,7 @@ const popup = await popupPromise;
 await page.waitForTimeout(500);
 const waUrl = waRequests[0] || '';
 const waText = waUrl ? decodeURIComponent(new URL(waUrl).searchParams.get('text') || '') : '';
-ok('WhatsApp opens wa.me/963… with encoded Arabic text', /^https:\/\/wa\.me\/963933111222\?text=/.test(waUrl) && waText.startsWith('طلب توصيل جديد') && waText.includes('رقم الطلب: WS-'), waUrl.slice(0, 60));
+ok('WhatsApp opens wa.me/963… with encoded Arabic text', /^https:\/\/wa\.me\/963933111222\?text=/.test(waUrl) && waText.startsWith('🛵 عندك طلب توصيل جديد\nمن: ') && waText.includes('\nإلى: ') && waText.includes('\nلازم يوصل: ') && waText.includes('رقم الطلب: WS-'), waUrl.slice(0, 60));
 ok('customer page stays open after opening WhatsApp', page.url().includes('/order-sent/'));
 if (popup) await popup.close();
 ok('WhatsApp opened is not shown as delivered', await page.getByText('تأكد إنك ضغطت زر الإرسال').isVisible());
@@ -211,6 +211,25 @@ await page.getByRole('textbox', { name: 'بحث' }).fill('زبون المحل');
 await page.waitForTimeout(300);
 const n = await page.locator('a', { hasText: 'زبون المحل' }).count();
 ok('double submit created exactly one order', n === 1, `count=${n}`);
+
+// Assistant chat bot
+await page.goto(BASE + '/');
+await page.getByLabel('اكتب طلبك للمساعد').fill('توصيلي هلا');
+await page.getByRole('button', { name: 'اسأل المساعد' }).click();
+const dlg = page.getByRole('dialog', { name: 'مساعد الطلبات' });
+await dlg.getByText('من وين منستلم').waitFor({ timeout: 5000 });
+ok('assistant understands "توصيلي هلا" and asks from where', true);
+const say = async (t) => { await dlg.getByLabel('رسالتك').fill(t); await dlg.getByRole('button', { name: 'إرسال' }).click(); await page.waitForTimeout(500); };
+await say('دوار المحراب');
+await say('حي الثورة');
+await say('كرتونة صغيرة');
+ok('assistant shows a summary with real actions', await dlg.getByText('هاد ملخص طلبك').isVisible() && await dlg.getByRole('button', { name: /ابعت عالواتساب/ }).isVisible());
+await page.screenshot({ path: 'screenshots/assistant.png' });
+await dlg.getByRole('button', { name: /كمّل الطلب/ }).click();
+await page.waitForURL(/\/book/);
+await page.waitForTimeout(800);
+ok('assistant pre-fills the booking form', (await page.locator('input').evaluateAll((els) => els.map((e) => e.value))).includes('دوار المحراب'));
+await page.goto(BASE + '/');
 
 // PWA manifest + SW
 const manifest = await (await page.request.get(BASE + '/manifest.webmanifest')).json();

@@ -15,8 +15,8 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   brandNameLatin: 'Wassilli',
   logoUrl: '',
   colors: { primary: '#FF6B00', primaryDark: '#E85D04' },
-  contactPhone: '', // not configured yet – UI hides call buttons instead of using a fake number
-  whatsappNumber: '', // not configured yet – UI never sends to a fake number
+  contactPhone: '963945822424', // business number supplied by the owner
+  whatsappNumber: '963945822424', // business WhatsApp supplied by the owner (2026-12-12)
   cityName: 'مدينة إدلب',
   serviceArea: { center: IDLIB_CENTER, radiusKm: 6, zoom: 14 },
   hours: {

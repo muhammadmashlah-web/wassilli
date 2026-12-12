@@ -222,7 +222,7 @@ export function createDemoProvider(opts: { latency?: number } = {}): DataProvide
 
   return {
     kind: 'demo',
-    getSettings: () => withDb((db) => db.settings, 0),
+    getSettings: () => withDb((db) => ({ ...db.settings, whatsappNumber: db.settings.whatsappNumber || DEFAULT_SETTINGS.whatsappNumber, contactPhone: db.settings.contactPhone || DEFAULT_SETTINGS.contactPhone }), 0),
     listCategories: (all = false) =>
       withDb((db) => db.categories.filter((c) => all || c.active).sort((a, b) => a.sortOrder - b.sortOrder), 0),
     getServiceStatus: () => withDb((db) => computeServiceStatus(db.settings, db.drivers), 0),

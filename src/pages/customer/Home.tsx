@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ArrowLeft, Bike, Clock, MapPin, MessageCircle, ShieldCheck, Navigation } from 'lucide-react';
+import { ArrowLeft, Bike, Clock, MapPin, MessageCircle, ShieldCheck, Navigation, Sparkles, Send } from 'lucide-react';
+import { openAssistant } from '@/features/assistant/AssistantChat';
 import { useApp } from '@/app/AppContext';
 import { MapView, type MapMarker } from '@/components/map/MapView';
 import { CategoryIcon } from '@/components/icons';
@@ -57,6 +58,22 @@ export default function Home() {
         </h1>
         <p className="mt-1 text-[15px] text-muted">{settings.content.welcomeSubtitle}</p>
       </section>
+
+      <form
+        className="card flex items-center gap-2 p-2 pr-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const v = new FormData(e.currentTarget).get('q')?.toString().trim();
+          openAssistant(v || undefined);
+          e.currentTarget.reset();
+        }}
+      >
+        <Sparkles className="size-5 shrink-0 text-brand" aria-hidden />
+        <input name="q" aria-label="اكتب طلبك للمساعد" placeholder="اكتب طلبك… مثلاً: توصيلي هلق" maxLength={300} className="min-h-11 min-w-0 flex-1 bg-transparent text-[15px] outline-none" />
+        <button type="submit" aria-label="اسأل المساعد" className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand text-white">
+          <Send className="size-5 -scale-x-100" aria-hidden />
+        </button>
+      </form>
 
       {draft && (
         <Notice tone="warning" title={draft.pendingSubmit ? 'عندك طلب ما انبعت' : 'عندك طلب ما كمّلته'}>

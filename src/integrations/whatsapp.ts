@@ -33,8 +33,12 @@ export function buildOrderMessage(o: Order): string {
   const t = requestedTimeText(o);
   const medical = o.categoryKind === 'medical';
   const lines: string[] = [
-    'طلب توصيل جديد',
+    '🛵 عندك طلب توصيل جديد',
+    `من: ${stopText(o.pickup)}`,
+    `إلى: ${stopText(o.dropoff)}`,
+    `لازم يوصل: ${t.deadline !== '—' ? t.deadline : o.schedule.mode === 'scheduled' ? t.pickup : 'بأقرب وقت ممكن'}`,
     '',
+    '— التفاصيل —',
     `رقم الطلب: ${o.ref}`,
     `نوع الخدمة: ${o.categoryName}${o.customRequest ? ` (${o.customRequest})` : ''}`,
     `اسم الزبون: ${o.customer.name}`,

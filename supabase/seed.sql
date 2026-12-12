@@ -14,7 +14,7 @@ on conflict do nothing;
 insert into public.business_settings(id, data) values (1, '{
   "brandName": "وصّللي", "brandNameLatin": "Wassilli", "logoUrl": "",
   "colors": {"primary": "#FF6B00", "primaryDark": "#E85D04"},
-  "contactPhone": "", "whatsappNumber": "", "cityName": "مدينة إدلب",
+  "contactPhone": "963945822424", "whatsappNumber": "963945822424", "cityName": "مدينة إدلب",
   "serviceArea": {"center": {"lat": 35.93062, "lng": 36.63393}, "radiusKm": 6, "zoom": 14},
   "hours": {"0": {"open":"09:00","close":"21:00"}, "1": {"open":"09:00","close":"21:00"}, "2": {"open":"09:00","close":"21:00"},
             "3": {"open":"09:00","close":"21:00"}, "4": {"open":"09:00","close":"21:00"}, "5": null, "6": {"open":"09:00","close":"21:00"}},

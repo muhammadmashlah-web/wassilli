@@ -7,6 +7,7 @@ import { AvailabilityBadge } from '@/components/layout/AvailabilityBadge';
 import { DemoBanner, OfflineBanner } from '@/components/layout/Banners';
 import { Sheet } from '@/components/ui';
 import { cn } from '@/utils/format';
+import { AssistantChat } from '@/features/assistant/AssistantChat';
 
 const NAV = [
   { to: '/', label: 'الرئيسية', icon: Home, end: true },
@@ -93,6 +94,7 @@ export default function CustomerLayout() {
         <Outlet />
       </main>
       <BottomNav />
+      <AssistantChat />
     </div>
   );
 }
