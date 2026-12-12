@@ -11,6 +11,7 @@ import type {
   Order,
   OrderStatus,
   Place,
+  PlaceCategoryDef,
   Role,
   ServiceCategory,
   StaffUser,
@@ -109,7 +110,8 @@ function orderFromRow(r: Row): Order {
 }
 
 const catFromRow = (r: Row): ServiceCategory => ({ id: r.id, name: r.name, description: r.description ?? '', icon: r.icon, kind: r.kind, active: r.active, sortOrder: r.sort_order });
-const placeFromRow = (r: Row): Place => ({ id: r.id, nameAr: r.name_ar, nameEn: r.name_en ?? '', category: r.category, address: r.address, neighborhood: r.neighborhood ?? '', lat: r.lat, lng: r.lng, phone: r.phone ?? '', openingHours: r.opening_hours ?? '', verification: r.verification, lastVerifiedAt: r.last_verified_at });
+const placeFromRow = (r: Row): Place => ({ id: r.id, nameAr: r.name_ar, nameEn: r.name_en ?? '', category: r.category, address: r.address, neighborhood: r.neighborhood ?? '', lat: r.lat, lng: r.lng, phone: r.phone ?? '', openingHours: r.opening_hours ?? '', verification: r.verification, lastVerifiedAt: r.last_verified_at, mapsUrl: r.maps_url ?? '' });
+const placeCatFromRow = (r: Row): PlaceCategoryDef => ({ id: r.id, name: r.name, icon: r.icon, sortOrder: r.sort_order, active: r.active });
 const merchantFromRow = (r: Row): Merchant => ({ id: r.id, publicId: r.public_id, name: r.name, contactPerson: r.contact_person, phone: r.phone, address: r.address, neighborhood: r.neighborhood, lat: r.lat, lng: r.lng, agreedRate: r.agreed_rate != null ? Number(r.agreed_rate) : null, notes: r.notes ?? '', active: r.active, createdAt: r.created_at });
 const driverFromRow = (r: Row): Driver => ({ id: r.id, name: r.name, phone: r.phone, availability: r.availability, active: r.active, vehicle: r.vehicle });
 
@@ -165,6 +167,16 @@ export async function createSupabaseProvider(): Promise<DataProvider> {
       if (!s) return [];
       const rows = (await run(sb.from('places').select('*').or(`name_ar.ilike.%${s}%,name_en.ilike.%${s}%,neighborhood.ilike.%${s}%`).limit(limit))) as Row[];
       return rows.map(placeFromRow);
+    },
+    async browsePlaces(category, limit = 300) {
+      let q = sb.from('places').select('*').order('name_ar').limit(limit);
+      if (category) q = q.eq('category', category);
+      return ((await run(q)) as Row[]).map(placeFromRow);
+    },
+    async listPlaceCategories(all = false) {
+      let q = sb.from('place_categories').select('*').order('sort_order');
+      if (!all) q = q.eq('active', true);
+      return ((await run(q)) as Row[]).map(placeCatFromRow);
     },
     async getPublicMerchant(publicId) {
       return ((await run(sb.rpc('get_public_merchant', { p_public_id: publicId }))) as any) || null;
@@ -278,12 +290,28 @@ export async function createSupabaseProvider(): Promise<DataProvider> {
       return ((await run(sb.from('places').select('*').order('created_at', { ascending: false }).limit(1000))) as Row[]).map(placeFromRow);
     },
     async savePlace(p) {
-      const row = { name_ar: p.nameAr, name_en: p.nameEn || null, category: p.category, address: p.address, neighborhood: p.neighborhood || null, lat: p.lat, lng: p.lng, phone: p.phone || null, opening_hours: p.openingHours || null, verification: p.verification, last_verified_at: p.lastVerifiedAt || null };
+      const row = { name_ar: p.nameAr, name_en: p.nameEn || null, category: p.category, address: p.address, neighborhood: p.neighborhood || null, lat: p.lat, lng: p.lng, phone: p.phone || null, opening_hours: p.openingHours || null, verification: p.verification, last_verified_at: p.lastVerifiedAt || null, maps_url: p.mapsUrl || null };
       const r = p.id ? ((await run(sb.from('places').update(row).eq('id', p.id).select().single())) as Row) : ((await run(sb.from('places').insert(row).select().single())) as Row);
       return placeFromRow(r);
     },
     async deletePlace(id) {
       await run(sb.from('places').delete().eq('id', id));
+    },
+
+    async savePlaceCategory(c) {
+      const row = { name: c.name, icon: c.icon, sort_order: c.sortOrder, active: c.active };
+      const r = c.id ? ((await run(sb.from('place_categories').update(row).eq('id', c.id).select().single())) as Row) : ((await run(sb.from('place_categories').insert(row).select().single())) as Row);
+      return placeCatFromRow(r);
+    },
+    async deletePlaceCategory(id) {
+      const used = (await run(sb.from('places').select('id').eq('category', id).limit(1))) as Row[];
+      if (used.length) throw new ValidationError('في أماكن بهالتصنيف. انقلها لتصنيف تاني أو وقّف التصنيف بدل الحذف.');
+      await run(sb.from('place_categories').delete().eq('id', id));
+    },
+    async resolveMapsLink(url) {
+      const { data, error } = await sb.functions.invoke('resolve-maps-link', { body: { url } });
+      if (error || !data || data.lat == null) return null;
+      return { lat: data.lat, lng: data.lng, name: data.name || '' };
     },
 
     async listMerchants() {

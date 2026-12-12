@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Bookmark, Crosshair, Loader2, MapPin, Search, Store, X } from 'lucide-react';
+import { Bookmark, CheckCircle2, ChevronLeft, Crosshair, Loader2, MapPin, MapPinned, Search, Store, X } from 'lucide-react';
 import { MapView, type MapMarker } from '@/components/map/MapView';
 import { Button, Input, Notice, Textarea } from '@/components/ui';
 import { useApp, useProvider } from '@/app/AppContext';
@@ -11,7 +11,8 @@ import { listSavedLocations } from '@/services/drafts';
 import { geocoder, type GeoResult } from '@/services/geocoding';
 import { getCurrentPosition, GeoDeniedError } from '@/native/platform';
 import { isInsideServiceArea } from '@/integrations/geo';
-import { PLACE_CATEGORY_LABELS } from '@/components/icons';
+import { PlacePicker } from '@/features/places/PlacePicker';
+import { usePlaceCategories } from '@/features/places/usePlaceCategories';
 import { useOnline } from '@/hooks/useOnline';
 import { cn } from '@/utils/format';
 
@@ -52,6 +53,17 @@ export function LocationStep({ kind, value, other, onNext, onBack, onChange }: P
   const [gpsState, setGpsState] = useState<'idle' | 'loading' | 'denied' | 'unavailable'>('idle');
   const [center, setCenter] = useState<GeoPoint>(point || settings.serviceArea.center);
   const saved = useMemo(() => listSavedLocations(), []);
+  const placeCats = usePlaceCategories();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [hasPlaces, setHasPlaces] = useState(false);
+  const placeId = watch('placeId');
+  const placeName = watch('name');
+  useEffect(() => {
+    provider
+      .browsePlaces(undefined, 1)
+      .then((r) => setHasPlaces(r.length > 0))
+      .catch(() => {});
+  }, [provider]);
   const reverseSeq = useRef(0);
 
   // local directory autocomplete (our own database – allowed to autocomplete)
@@ -86,11 +98,12 @@ export function LocationStep({ kind, value, other, onNext, onBack, onChange }: P
     setValue('name', p.nameAr);
     if (p.neighborhood) setValue('neighborhood', p.neighborhood);
     setValue('details', p.address);
-    if (p.phone && isPickup) setValue('phone', p.phone);
+    if (p.phone && (isPickup || !form.getValues('phone'))) setValue('phone', p.phone);
     setValue('placeId', p.id);
     if (p.lat != null && p.lng != null) setPoint({ lat: p.lat, lng: p.lng }, { recenter: true });
     setQ('');
     setPlaces([]);
+    setPickerOpen(false);
   }
 
   async function searchMap() {
@@ -125,6 +138,31 @@ export function LocationStep({ kind, value, other, onNext, onBack, onChange }: P
   return (
     <form onSubmit={handleSubmit((v) => onNext(v))} noValidate className="space-y-4">
       <h2 className="text-[22px] font-extrabold">{isPickup ? 'من وين بدنا نستلم الطلب؟' : 'لوين بدك نوصّل الطلب؟'}</h2>
+
+      {hasPlaces && (
+        <button type="button" onClick={() => setPickerOpen(true)} className="flex w-full items-center gap-3 rounded-2xl border-2 border-brand/30 bg-brand-50 p-3 text-right">
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand text-white">
+            <MapPinned className="size-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-bold">{isPickup ? 'اختار المكان يلي بدنا نستلم منه' : 'اختار المكان يلي بدنا نوصل له'}</span>
+            <span className="block text-[12px] text-muted">محلات، مخابر، مشافي، صيدليات… من دليل وصّللي</span>
+          </span>
+          <ChevronLeft className="size-5 text-brand" />
+        </button>
+      )}
+      {placeId && (
+        <div className="flex items-center gap-2 rounded-xl bg-green-50 p-2.5 text-[13px] text-green-800">
+          <CheckCircle2 className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">
+            اخترت: <b>{placeName}</b>
+          </span>
+          <button type="button" className="font-semibold text-danger" onClick={() => setValue('placeId', null)}>
+            إلغاء
+          </button>
+        </div>
+      )}
+      {pickerOpen && <PlacePicker title={isPickup ? 'مكان الاستلام' : 'مكان التسليم'} onPick={pickPlace} onClose={() => setPickerOpen(false)} />}
 
       {/* honeypot-free search: local directory autocomplete + explicit map search */}
       <div className="relative">
@@ -171,7 +209,8 @@ export function LocationStep({ kind, value, other, onNext, onBack, onChange }: P
                 <span className="min-w-0">
                   <span className="block truncate text-[14px] font-semibold">{p.nameAr}</span>
                   <span className="block truncate text-[12px] text-muted">
-                    {PLACE_CATEGORY_LABELS[p.category]} · {p.address}
+                    {placeCats.label(p.category)}
+                    {p.address ? ` · ${p.address}` : ''}
                     {p.verification === 'verified' ? ' · موثّق' : ''}
                   </span>
                 </span>

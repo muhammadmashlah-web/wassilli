@@ -11,11 +11,13 @@ import type {
   Order,
   OrderStatus,
   Place,
+  PlaceCategoryDef,
   PublicMerchant,
   ServiceCategory,
   StaffUser,
 } from '@/types/domain';
-import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, IDLIB_CENTER } from '@/config/defaults';
+import { DEFAULT_CATEGORIES, DEFAULT_PLACE_CATEGORIES, DEFAULT_SETTINGS, IDLIB_CENTER } from '@/config/defaults';
+
 import { canTransition } from '@/features/orders/status';
 import { randomToken, sha256Hex, stopSummary, uuid } from '@/utils/format';
 import { AuthError, NetworkError, RateLimitError, ValidationError, type DataProvider } from './types';
@@ -42,6 +44,7 @@ interface DemoDb {
   orders: (Order & { accessTokenHash: string; idempotencyKey: string })[];
   drivers: Driver[];
   places: Place[];
+  placeCategories?: PlaceCategoryDef[];
   merchants: Merchant[];
   ledger: LedgerEntry[];
   audit: AuditEntry[];
@@ -145,6 +148,7 @@ function seed(): DemoDb {
     orders,
     drivers: [driver],
     places,
+    placeCategories: DEFAULT_PLACE_CATEGORIES.map((c) => ({ ...c })),
     merchants: [merchant],
     ledger: [],
     audit: [],
@@ -191,6 +195,11 @@ function audit(db: DemoDb, action: string, entity: string, entityId?: string) {
   db.audit = db.audit.slice(0, 500);
 }
 
+const cats = (db: DemoDb): PlaceCategoryDef[] => {
+  if (!db.placeCategories) db.placeCategories = DEFAULT_PLACE_CATEGORIES.map((c) => ({ ...c }));
+  return [...db.placeCategories].sort((a, b) => a.sortOrder - b.sortOrder);
+};
+
 export function createDemoProvider(opts: { latency?: number } = {}): DataProvider {
   const L = opts.latency ?? 250;
   const withDb = <T,>(fn: (db: DemoDb) => T, latency = L) =>
@@ -232,6 +241,15 @@ export function createDemoProvider(opts: { latency?: number } = {}): DataProvide
         if (!s) return [];
         return db.places.filter((p) => p.nameAr.toLowerCase().includes(s) || (p.nameEn || '').toLowerCase().includes(s) || (p.neighborhood || '').includes(s)).slice(0, limit);
       }, 60),
+    browsePlaces: (category, limit = 200) =>
+      withDb((db) => {
+        const hidden = new Set(cats(db).filter((c) => !c.active).map((c) => c.id));
+        return db.places
+          .filter((p) => !hidden.has(p.category) && (!category || p.category === category))
+          .sort((a, b) => a.nameAr.localeCompare(b.nameAr, 'ar'))
+          .slice(0, limit);
+      }, 60),
+    listPlaceCategories: (all = false) => withDb((db) => cats(db).filter((c) => all || c.active), 0),
     getPublicMerchant: (publicId) =>
       withDb((db): PublicMerchant | null => {
         const m = db.merchants.find((x) => x.publicId === publicId && x.active);
@@ -397,6 +415,24 @@ export function createDemoProvider(opts: { latency?: number } = {}): DataProvide
       staff((db) => {
         db.places = db.places.filter((p) => p.id !== id);
         audit(db, 'delete', 'place', id);
+      }),
+
+    savePlaceCategory: (c) =>
+      staff((db) => {
+        const list = cats(db);
+        const v = { ...c, id: c.id || `c_${randomToken(4)}` };
+        const i = list.findIndex((x) => x.id === v.id);
+        if (i >= 0) list[i] = v;
+        else list.push(v);
+        db.placeCategories = list;
+        audit(db, i >= 0 ? 'update' : 'create', 'place_category', v.id);
+        return v;
+      }),
+    deletePlaceCategory: (id) =>
+      staff((db) => {
+        if (db.places.some((p) => p.category === id)) throw new ValidationError('في أماكن بهالتصنيف. انقلها لتصنيف تاني أو وقّف التصنيف بدل الحذف.');
+        db.placeCategories = cats(db).filter((c) => c.id !== id);
+        audit(db, 'delete', 'place_category', id);
       }),
 
     listMerchants: () => staff((db) => db.merchants),

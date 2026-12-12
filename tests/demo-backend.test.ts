@@ -130,3 +130,24 @@ describe('staff dashboard', () => {
     expect(g.status).toBe('confirmed');
   });
 });
+
+describe('place directory with admin categories', () => {
+  it('admin adds a category and a place; guests browse it by category', async () => {
+    await p.signIn(DEMO_CREDENTIALS.email, DEMO_CREDENTIALS.password);
+    const cat = await p.savePlaceCategory({ id: '', name: 'محلات موبايلات', icon: 'store', sortOrder: 99, active: true });
+    expect(cat.id).toBeTruthy();
+    await p.savePlace({ id: '', nameAr: 'محل الأمل', category: cat.id, address: '', lat: 35.93, lng: 36.63, verification: 'verified', mapsUrl: 'https://maps.google.com/?q=35.93,36.63' });
+    await p.signOut();
+    const listed = await p.browsePlaces(cat.id);
+    expect(listed.map((x) => x.nameAr)).toEqual(['محل الأمل']);
+    expect((await p.listPlaceCategories()).some((c) => c.id === cat.id)).toBe(true);
+  });
+  it('hidden categories disappear for guests and used ones cannot be deleted', async () => {
+    await p.signIn(DEMO_CREDENTIALS.email, DEMO_CREDENTIALS.password);
+    const lab = (await p.listPlaceCategories(true)).find((c) => c.id === 'lab')!;
+    await expect(p.deletePlaceCategory('lab')).rejects.toBeInstanceOf(ValidationError);
+    await p.savePlaceCategory({ ...lab, active: false });
+    expect((await p.browsePlaces()).some((x) => x.category === 'lab')).toBe(false);
+    expect((await p.listPlaceCategories()).some((c) => c.id === 'lab')).toBe(false);
+  });
+});

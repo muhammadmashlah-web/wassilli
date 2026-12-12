@@ -162,19 +162,16 @@ export interface Driver {
   vehicle: string;
 }
 
-export type PlaceCategory =
-  | 'hospital'
-  | 'lab'
-  | 'pharmacy'
-  | 'restaurant'
-  | 'clothing'
-  | 'shein'
-  | 'supermarket'
-  | 'shop'
-  | 'engineering'
-  | 'school'
-  | 'landmark'
-  | 'other';
+/** Key of a place category. The built-in keys below are seeded; the admin can add more. */
+export type PlaceCategory = string;
+
+export interface PlaceCategoryDef {
+  id: string; // stable key, e.g. 'hospital' or 'c_x7k2'
+  name: string;
+  icon: string; // key in ICONS
+  sortOrder: number;
+  active: boolean;
+}
 
 export type VerificationStatus = 'unverified' | 'verified' | 'demo';
 
@@ -191,6 +188,8 @@ export interface Place {
   openingHours?: string;
   verification: VerificationStatus;
   lastVerifiedAt?: ISODateTime | null;
+  /** Google Maps link the admin pasted (kept so drivers can open it). */
+  mapsUrl?: string;
 }
 
 export interface Merchant {
