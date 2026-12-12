@@ -22,3 +22,12 @@
 5. Confirm the chosen providers are reachable from Idlib mobile networks.
 6. Owner review of privacy notice and terms.
 7. Real-device testing on low-end Android phones.
+
+## Online preview (current deployment)
+
+- A live demo preview is published as a private Claude artifact: https://claude.ai/artifact/PhZGvuFXiav4QCgC58TNYV
+  (built with `VITE_ROUTER=memory VITE_BASE_PATH=./ npx vite build`).
+- Inside the preview: no service worker / PWA install, map tiles are blocked by the viewer's CSP (pins and controls still work),
+  no deep links, and demo data lives only in each viewer's browser.
+- Real public hosting was not possible from the build session: creating a GitHub repository and creating a Neon/Supabase
+  project were both refused there. Follow docs/DEPLOYMENT.md once a GitHub repo exists.

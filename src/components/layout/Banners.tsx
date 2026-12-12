@@ -28,7 +28,7 @@ export function UpdatePrompt() {
   const [needRefresh, setNeedRefresh] = useState(false);
   const [update, setUpdate] = useState<((reload?: boolean) => Promise<void>) | null>(null);
   useEffect(() => {
-    if (import.meta.env.DEV || !('serviceWorker' in navigator)) return;
+    if (import.meta.env.DEV || import.meta.env.VITE_ROUTER === 'memory' || !('serviceWorker' in navigator)) return;
     import('virtual:pwa-register').then(({ registerSW }) => {
       const fn = registerSW({
         onNeedRefresh() {

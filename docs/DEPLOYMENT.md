@@ -65,3 +65,10 @@ Set the business number in **إعدادات الشغل** (international format, 
 - [ ] Tested on real low-end Android phones over local mobile data
 - [ ] Tile/geocoder provider suitable for expected traffic
 - [ ] Backups enabled; owner password stored safely
+
+## Quick path: Render static site (once the code is on GitHub)
+
+1. Push this folder to a GitHub repo.
+2. Render → New → Blueprint → pick the repo. `render.yaml` defines a static site (build `npm ci && npm run build`, publish `dist`, SPA rewrite).
+3. Without Supabase env vars the site runs in clearly-labelled demo mode. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
+   (anon key only, never the service-role key) and redeploy to go live.

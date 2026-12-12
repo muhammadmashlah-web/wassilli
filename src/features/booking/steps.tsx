@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { Link } from 'react-router';
 import { CalendarClock, Pencil, Zap } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { CategoryIcon } from '@/components/icons';
@@ -354,13 +355,13 @@ export function ReviewStep({ data, categoryName, merchantName, onEdit, onBack, o
         <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 size-5 accent-[var(--color-brand)]" />
         <span className="text-[13px] leading-relaxed">
           فهمت إنو الطلب ما بيتثبت إلا بعد ما يأكده المندوب ويتفق معي عالأجرة، ووافقت على{' '}
-          <a href="/terms" target="_blank" className="font-semibold text-brand-dark underline">
+          <Link to="/terms" className="font-semibold text-brand-dark underline">
             شروط الخدمة
-          </a>{' '}
+          </Link>{' '}
           و{' '}
-          <a href="/privacy" target="_blank" className="font-semibold text-brand-dark underline">
+          <Link to="/privacy" className="font-semibold text-brand-dark underline">
             الخصوصية
-          </a>
+          </Link>
           .
         </span>
       </label>

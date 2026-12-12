@@ -12,6 +12,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
+      disable: process.env.VITE_ROUTER === 'memory', // no service workers in sandboxed preview hosting
       registerType: 'prompt', // controlled update: user taps "تحديث"
       injectRegister: false,
       includeAssets: ['icons/*.png', 'icons/*.svg', 'offline.html'],

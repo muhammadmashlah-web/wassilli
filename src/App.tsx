@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Route, Routes, useNavigate, Link } from 'react-router';
+import { BrowserRouter, MemoryRouter, Route, Routes, useNavigate, Link } from 'react-router';
 import { AppProvider, useApp } from '@/app/AppContext';
 import { ToastProvider } from '@/components/ui/Toast';
 import { Spinner, Notice } from '@/components/ui';
@@ -69,11 +69,15 @@ function Gate({ children }: { children: React.ReactNode }) {
   );
 }
 
+// Embedded/sandboxed hosting (e.g. a preview frame) can't use real URL paths,
+// so a build with VITE_ROUTER=memory keeps navigation in memory.
+const Router = import.meta.env.VITE_ROUTER === 'memory' ? MemoryRouter : BrowserRouter;
+
 export default function App() {
   return (
     <AppProvider>
       <ToastProvider>
-        <BrowserRouter>
+        <Router>
           <NativeBridge />
           <Gate>
             <Suspense fallback={<Spinner />}>
@@ -106,7 +110,7 @@ export default function App() {
             </Suspense>
           </Gate>
           <UpdatePrompt />
-        </BrowserRouter>
+        </Router>
       </ToastProvider>
     </AppProvider>
   );
