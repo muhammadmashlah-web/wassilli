@@ -1,0 +1,71 @@
+# Builds the Android app (APK) on GitHub's servers and publishes it as a
+# downloadable release. Run it from the Actions tab ("Run workflow") or by
+# pushing to main. The Supabase URL and anon key are public by design.
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md', 'screenshots/**']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      VITE_SUPABASE_URL: https://hboegujtutloztlctlcl.supabase.co
+      VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhib2VndWp0dXRsb3p0bGN0bGNsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwNzY1NDEsImV4cCI6MjExMjY1MjU0MX0.HVfh7_soJtsiNDnQt5SPUosX0Qy16UQOjsG-ueqPQ78
+      VITE_PUBLIC_BASE_URL: https://wassilli-05s6.onrender.com
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install
+        run: npm ci
+
+      - name: Build web app and copy it into Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          VERSION_CODE=$(( 100 + ${{ github.run_number }} ))
+          sed -i "s/versionCode [0-9]*/versionCode ${VERSION_CODE}/" app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
+          ./gradlew --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../wassilli.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wassilli-apk
+          path: wassilli.apk
+
+      - name: Publish as the "latest" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: وصّللي — تطبيق أندرويد (آخر نسخة)
+          make_latest: true
+          body: |
+            حمّل ملف wassilli.apk على موبايل أندرويد وافتحه لتثبيته.
+            النسخة 1.0.${{ github.run_number }} — مبنية تلقائياً من آخر كود.
+          files: wassilli.apk
