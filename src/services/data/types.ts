@@ -63,6 +63,8 @@ export interface DataProvider {
 
   // ---- auth ----
   signIn(email: string, password: string): Promise<StaffUser>;
+  /** One-time admin activation with a setup code (real backend only). */
+  completeAdminSetup?(email: string, code: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   currentUser(): Promise<StaffUser | null>;
 

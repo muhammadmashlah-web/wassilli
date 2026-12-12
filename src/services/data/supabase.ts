@@ -217,6 +217,10 @@ export async function createSupabaseProvider(): Promise<DataProvider> {
       }
       return u;
     },
+    async completeAdminSetup(email, code, password) {
+      const { error } = await sb.rpc('complete_admin_setup', { p_email: email, p_code: code, p_password: password });
+      if (error) throw new AuthError(/weak/.test(error.message) ? 'كلمة السر لازم تكون 8 أحرف أو أكتر' : 'كود التفعيل أو الإيميل مو صحيح، أو الكود انستعمل قبل');
+    },
     async signOut() {
       await sb.auth.signOut();
     },
