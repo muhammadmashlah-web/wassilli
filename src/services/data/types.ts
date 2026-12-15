@@ -1,5 +1,11 @@
 import type {
+  AppNotification,
   AuditEntry,
+  CustomerAccount,
+  CustomerAddress,
+  NewNotification,
+  Promotion,
+  PromotionKind,
   BusinessSettings,
   CreatedOrder,
   Driver,
@@ -104,4 +110,35 @@ export interface DataProvider {
   deleteLedger(id: string): Promise<void>;
 
   listAudit(): Promise<AuditEntry[]>;
+
+  // ---- banners & offers ----
+  /** Public: active, in-date promotions of one kind, in display order. */
+  listPromotions(kind: PromotionKind): Promise<Promotion[]>;
+  /** Staff: everything, including inactive and expired. */
+  listAllPromotions(): Promise<Promotion[]>;
+  savePromotion(p: Promotion): Promise<Promotion>;
+  deletePromotion(id: string): Promise<void>;
+  /** Staff: store an image and return its public URL. */
+  uploadImage(file: Blob, name: string): Promise<string>;
+
+  // ---- notifications ----
+  /** Broadcasts for everyone plus the signed-in customer's own. Newest first. */
+  listNotifications(): Promise<AppNotification[]>;
+  /** Staff: everything that was sent. */
+  listSentNotifications(): Promise<(AppNotification & { phone?: string })[]>;
+  sendNotification(n: NewNotification): Promise<void>;
+  deleteNotification(id: string): Promise<void>;
+
+  // ---- customer accounts (phone + one-time code) ----
+  /** Sends a code by SMS. devCode is only returned while no SMS provider is set up. */
+  requestOtp(phone: string): Promise<{ devCode?: string }>;
+  verifyOtp(phone: string, code: string): Promise<CustomerAccount>;
+  currentCustomer(): Promise<CustomerAccount | null>;
+  updateCustomerName(name: string): Promise<CustomerAccount>;
+  customerSignOut(): Promise<void>;
+  listAddresses(): Promise<CustomerAddress[]>;
+  saveAddress(a: CustomerAddress): Promise<CustomerAddress>;
+  deleteAddress(id: string): Promise<void>;
+  /** Orders placed while signed in (any device). */
+  getMyOrders(): Promise<GuestOrderView[]>;
 }

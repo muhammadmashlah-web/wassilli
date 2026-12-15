@@ -1,5 +1,6 @@
 import { NavLink, Outlet, Link } from 'react-router';
-import { Home, PlusCircle, ClipboardList, MessageCircle, MapPin, Menu } from 'lucide-react';
+import { Home, Tag, ClipboardList, UserRound, MapPin, Menu, Bell } from 'lucide-react';
+import { NotificationsProvider, useNotifications } from '@/features/notifications/NotificationsContext';
 import { useState } from 'react';
 import { useApp } from '@/app/AppContext';
 import { Logo } from '@/components/layout/Logo';
@@ -11,14 +12,15 @@ import { AssistantChat } from '@/features/assistant/AssistantChat';
 
 const NAV = [
   { to: '/', label: 'الرئيسية', icon: Home, end: true },
-  { to: '/book', label: 'طلب جديد', icon: PlusCircle },
+  { to: '/offers', label: 'العروض', icon: Tag },
   { to: '/my-orders', label: 'طلباتي', icon: ClipboardList },
-  { to: '/contact', label: 'تواصل معنا', icon: MessageCircle },
+  { to: '/account', label: 'حسابي', icon: UserRound },
 ];
 
 export function CustomerHeader() {
   const { settings } = useApp();
   const [menu, setMenu] = useState(false);
+  const { unread } = useNotifications();
   return (
     <header className="sticky top-0 z-[900] border-b border-line/60 bg-white/95 backdrop-blur pt-safe">
       <DemoBanner />
@@ -34,8 +36,9 @@ export function CustomerHeader() {
           </div>
         </Link>
         <AvailabilityBadge className="hidden min-[360px]:inline-flex" />
-        <Link to="/contact" aria-label="تواصل معنا" className="grid size-10 place-items-center rounded-full bg-gray-100 text-ink">
-          <MessageCircle className="size-5" />
+        <Link to="/notifications" aria-label={unread ? `الإشعارات، ${unread} جديد` : 'الإشعارات'} className="relative grid size-10 place-items-center rounded-full bg-gray-100 text-ink">
+          <Bell className="size-5" />
+          {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-danger px-1 text-[11px] font-bold leading-5 text-white">{unread > 9 ? '9+' : unread}</span>}
         </Link>
         <button aria-label="القائمة" onClick={() => setMenu(true)} className="grid size-10 place-items-center rounded-full bg-gray-100 text-ink">
           <Menu className="size-5" />
@@ -48,6 +51,9 @@ export function CustomerHeader() {
         <nav className="flex flex-col divide-y divide-line" onClick={() => setMenu(false)}>
           {[
             ['/book', 'اطلب توصيل'],
+            ['/account', 'حسابي وعناويني'],
+            ['/offers', 'العروض'],
+            ['/notifications', 'الإشعارات'],
             ['/my-orders', 'طلباتي'],
             ['/contact', 'تواصل معنا'],
             ['/privacy', 'سياسة الخصوصية'],
@@ -88,13 +94,15 @@ export function BottomNav() {
 
 export default function CustomerLayout() {
   return (
-    <div className="min-h-dvh">
-      <CustomerHeader />
-      <main className="pb-nav mx-auto max-w-2xl">
-        <Outlet />
-      </main>
-      <BottomNav />
-      <AssistantChat />
-    </div>
+    <NotificationsProvider>
+      <div className="min-h-dvh">
+        <CustomerHeader />
+        <main className="pb-nav mx-auto max-w-2xl">
+          <Outlet />
+        </main>
+        <BottomNav />
+        <AssistantChat />
+      </div>
+    </NotificationsProvider>
   );
 }

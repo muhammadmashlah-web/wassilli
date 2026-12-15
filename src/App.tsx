@@ -12,6 +12,11 @@ import { initNative } from '@/native/platform';
 const Book = lazy(() => import('@/pages/customer/Book'));
 const OrderSent = lazy(() => import('@/pages/customer/OrderSent'));
 const MyOrders = lazy(() => import('@/pages/customer/MyOrders'));
+const Offers = lazy(() => import('@/pages/customer/Offers'));
+const Notifications = lazy(() => import('@/pages/customer/Notifications'));
+const Account = lazy(() => import('@/pages/customer/Account'));
+const Promotions = lazy(() => import('@/pages/dashboard/Promotions'));
+const SendNotifications = lazy(() => import('@/pages/dashboard/SendNotifications'));
 const Contact = lazy(() => import('@/pages/customer/Contact'));
 const Privacy = lazy(() => import('@/pages/customer/Legal').then((m) => ({ default: m.Privacy })));
 const Terms = lazy(() => import('@/pages/customer/Legal').then((m) => ({ default: m.Terms })));
@@ -88,6 +93,9 @@ export default function App() {
                   <Route path="order-sent/:id" element={<OrderSent />} />
                   <Route path="my-orders" element={<MyOrders />} />
                   <Route path="contact" element={<Contact />} />
+                  <Route path="offers" element={<Offers />} />
+                  <Route path="notifications" element={<Notifications />} />
+                  <Route path="account" element={<Account />} />
                   <Route path="privacy" element={<Privacy />} />
                   <Route path="terms" element={<Terms />} />
                   <Route path="*" element={<NotFound />} />
@@ -103,6 +111,8 @@ export default function App() {
                   <Route path="categories" element={<Categories />} />
                   <Route path="merchants" element={<Merchants />} />
                   <Route path="places" element={<Places />} />
+                  <Route path="promotions" element={<Promotions />} />
+                  <Route path="notifications" element={<SendNotifications />} />
                   <Route path="drivers" element={<Drivers />} />
                   <Route path="audit" element={<Audit />} />
                 </Route>

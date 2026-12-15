@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { BusinessSettings, ServiceCategory, ServiceStatus, StaffUser } from '@/types/domain';
+import type { BusinessSettings, CustomerAccount, ServiceCategory, ServiceStatus, StaffUser } from '@/types/domain';
 import { DEFAULT_SETTINGS } from '@/config/defaults';
 import { getProvider, type DataProvider } from '@/services/data';
 
@@ -14,6 +14,9 @@ interface AppState {
   refreshSettings: () => Promise<void>;
   refreshStatus: () => Promise<void>;
   setUser: (u: StaffUser | null) => void;
+  /** Signed-in customer (phone account), or null for guests. */
+  customer: CustomerAccount | null;
+  setCustomer: (c: CustomerAccount | null) => void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -40,6 +43,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [user, setUser] = useState<StaffUser | null>(null);
+  const [customer, setCustomer] = useState<CustomerAccount | null>(null);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
@@ -77,6 +81,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } catch {
         /* not signed in */
       }
+      try {
+        setCustomer(await p.currentCustomer());
+      } catch {
+        /* guest */
+      }
       setReady(true);
     })();
     const t = setInterval(refreshStatus, 60_000);
@@ -84,7 +93,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return <Ctx.Provider value={{ provider, settings, categories, status, user, ready, loadError, refreshSettings, refreshStatus, setUser }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ provider, settings, categories, status, user, ready, loadError, refreshSettings, refreshStatus, setUser, customer, setCustomer }}>{children}</Ctx.Provider>;
 }
 
 export function useApp(): AppState {

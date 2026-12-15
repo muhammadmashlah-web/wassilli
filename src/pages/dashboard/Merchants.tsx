@@ -3,7 +3,8 @@ import { Copy, Download, Pencil, Plus, QrCode, Store } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useApp, useProvider } from '@/app/AppContext';
 import type { LedgerEntry, Merchant, Order } from '@/types/domain';
-import { Badge, Button, Card, EmptyState, Input, Notice, Sheet, Spinner, Textarea, Toggle } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, Input, Notice, Select, Sheet, Spinner, Textarea, Toggle } from '@/components/ui';
+import { usePlaceCategories } from '@/features/places/usePlaceCategories';
 import { useToast } from '@/components/ui/Toast';
 import { MapView } from '@/components/map/MapView';
 import { publicBaseUrl } from '@/config/env';
@@ -12,7 +13,7 @@ import { merchantBalances } from '@/features/finance/calc';
 import { formatMoney } from '@/utils/format';
 import { formatPhone } from '@/utils/phone';
 
-const blank = (): Merchant => ({ id: '', publicId: '', name: '', contactPerson: '', phone: '', address: '', neighborhood: '', lat: null, lng: null, agreedRate: null, notes: '', active: true, createdAt: '' });
+const blank = (): Merchant => ({ id: '', publicId: '', name: '', contactPerson: '', phone: '', address: '', neighborhood: '', lat: null, lng: null, agreedRate: null, notes: '', active: true, placeCategory: 'shop', listed: true, createdAt: '' });
 
 export function merchantLink(m: Merchant) {
   return `${publicBaseUrl()}/book?merchant=${encodeURIComponent(m.publicId)}`;
@@ -27,6 +28,7 @@ export default function Merchants() {
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [edit, setEdit] = useState<Merchant | null>(null);
   const [qr, setQr] = useState<{ m: Merchant; url: string } | null>(null);
+  const cats = usePlaceCategories();
   const load = () => Promise.all([provider.listMerchants(), provider.listOrders(), provider.listLedger()]).then(([m, o, l]) => (setList(m), setOrders(o), setLedger(l)));
   useEffect(() => {
     load();
@@ -71,6 +73,8 @@ export default function Merchants() {
                   </div>
                   <div className="flex flex-col items-end gap-1">
                     {!m.active && <Badge>موقّف</Badge>}
+                    {m.active && m.listed !== false && <Badge tone="success">ظاهر للزبائن</Badge>}
+                    {m.active && m.listed === false && <Badge>مخفي عن الزبائن</Badge>}
                     {m.isDemo && <Badge tone="warning">تجريبي</Badge>}
                   </div>
                 </div>
@@ -131,6 +135,13 @@ export default function Merchants() {
         >
           <div className="space-y-3">
             <Input label="اسم المحل" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+            <Select label="التصنيف (يظهر للزبون)" value={edit.placeCategory || 'shop'} onChange={(e) => setEdit({ ...edit, placeCategory: e.target.value })}>
+              {(cats.list || []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
             <div className="grid grid-cols-2 gap-3">
               <Input label="الشخص المسؤول" value={edit.contactPerson} onChange={(e) => setEdit({ ...edit, contactPerson: e.target.value })} />
               <Input label="الهاتف" type="tel" dir="ltr" className="text-right" value={edit.phone} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} />
@@ -144,7 +155,8 @@ export default function Merchants() {
             <MapView center={edit.lat != null ? { lat: edit.lat, lng: edit.lng! } : settings.serviceArea.center} markers={edit.lat != null ? [{ id: 'm', kind: 'pickup', lat: edit.lat, lng: edit.lng!, draggable: true }] : []} onMapClick={(p) => setEdit({ ...edit, lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) })} onMarkerDrag={(_, p) => setEdit({ ...edit, lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) })} onLocate={(p) => setEdit({ ...edit, lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) })} height={200} />
             <Textarea label="ملاحظات خاصة" optional rows={2} value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
             <Toggle label="فعّال (الرابط شغّال)" checked={edit.active} onChange={(v) => setEdit({ ...edit, active: v })} />
-            <Notice tone="info">الرابط العام بيعرض اسم المحل والعنوان بس. الهاتف والملاحظات والأسعار بتضل خاصة.</Notice>
+            <Toggle label="يظهر للزبائن بالواجهة والبحث" checked={edit.listed !== false} onChange={(v) => setEdit({ ...edit, listed: v })} />
+            <Notice tone="info">الزبون بيشوف اسم المحل والتصنيف والعنوان والموقع بس. الهاتف والملاحظات والأسعار بتضل خاصة.</Notice>
           </div>
         </Sheet>
       )}

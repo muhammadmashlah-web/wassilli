@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Bookmark, CheckCircle2, ChevronLeft, Crosshair, Loader2, MapPin, MapPinned, Search, Store, X } from 'lucide-react';
+import { Bookmark, Briefcase, CheckCircle2, Home as HomeIcon, ChevronLeft, Crosshair, Loader2, MapPin, MapPinned, Search, Store, X } from 'lucide-react';
 import { MapView, type MapMarker } from '@/components/map/MapView';
 import { Button, Input, Notice, Textarea } from '@/components/ui';
 import { useApp, useProvider } from '@/app/AppContext';
 import { dropoffSchema, pickupSchema } from './schema';
-import type { GeoPoint, Place, Stop } from '@/types/domain';
+import type { CustomerAddress, GeoPoint, Place, Stop } from '@/types/domain';
+import { ADDRESS_KIND_LABEL } from '@/features/account/addressKinds';
 import { listSavedLocations } from '@/services/drafts';
 import { geocoder, type GeoResult } from '@/services/geocoding';
 import { getCurrentPosition, GeoDeniedError } from '@/native/platform';
@@ -26,8 +27,12 @@ interface Props {
 }
 
 export function LocationStep({ kind, value, other, onNext, onBack, onChange }: Props) {
-  const { settings } = useApp();
+  const { settings, customer } = useApp();
   const provider = useProvider();
+  const [accountAddresses, setAccountAddresses] = useState<CustomerAddress[]>([]);
+  useEffect(() => {
+    if (customer) provider.listAddresses().then(setAccountAddresses).catch(() => {});
+  }, [customer, provider]);
   const online = useOnline();
   const isPickup = kind === 'pickup';
   const form = useForm<Stop>({
@@ -243,7 +248,30 @@ export function LocationStep({ kind, value, other, onNext, onBack, onChange }: P
         <Button variant="secondary" size="sm" onClick={useGps} loading={gpsState === 'loading'} icon={<Crosshair className="size-4" />}>
           موقعي الحالي
         </Button>
-        {saved.slice(0, 4).map((s, i) => (
+        {accountAddresses.map((a) => (
+          <Button
+            key={a.id}
+            variant="outline"
+            size="sm"
+            icon={a.kind === 'home' ? <HomeIcon className="size-4" /> : a.kind === 'work' ? <Briefcase className="size-4" /> : <Bookmark className="size-4" />}
+            onClick={() => {
+              setValue('neighborhood', a.neighborhood);
+              setValue('street', a.street);
+              setValue('details', a.details);
+              setValue('placeId', null);
+              if (!isPickup && customer && !form.getValues('name')) setValue('name', customer.name);
+              if (customer && !form.getValues('phone')) setValue('phone', '0' + customer.phone.slice(3));
+              if (a.lat != null && a.lng != null) setPoint({ lat: a.lat, lng: a.lng }, { recenter: true });
+              else {
+                setValue('lat', null);
+                setValue('lng', null);
+              }
+            }}
+          >
+            <span className="max-w-[140px] truncate">{a.label || ADDRESS_KIND_LABEL[a.kind]}</span>
+          </Button>
+        ))}
+        {saved.slice(0, accountAddresses.length ? 2 : 4).map((s, i) => (
           <Button
             key={i}
             variant="outline"
