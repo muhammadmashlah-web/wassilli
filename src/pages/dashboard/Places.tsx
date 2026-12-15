@@ -117,6 +117,8 @@ export default function Places() {
                     {cats.label(p.category)} · {p.address || p.neighborhood || (p.lat != null ? 'محدد عالخريطة' : 'بدون موقع')}
                   </span>
                 </span>
+                {p.merchantId && <Badge tone="info">من المحلات</Badge>}
+                {p.listed === false && <Badge>مخفي</Badge>}
                 <Badge tone={vt}>{vl}</Badge>
               </button>
             );
@@ -156,6 +158,7 @@ export default function Places() {
           }
         >
           <div className="space-y-3">
+            {edit.merchantId && <Notice tone="info">هالمكان مربوط بمحل من صفحة "المحلات والتجار". عدّل الاسم والعنوان والموقع من هنيك، لأن أي تعديل هون بيرجع متل المحل لما ينحفظ.</Notice>}
             <div>
               <label className="label" htmlFor="maps-link">
                 رابط المكان من جوجل مابس

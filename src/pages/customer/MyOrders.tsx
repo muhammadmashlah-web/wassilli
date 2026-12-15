@@ -25,7 +25,9 @@ export default function MyOrders() {
     setError(undefined);
     try {
       const tokens = listGuestRefs().map((r) => r.token);
-      setOrders(tokens.length ? await provider.getGuestOrders(tokens) : []);
+      const [guest, mine] = await Promise.all([tokens.length ? provider.getGuestOrders(tokens) : [], provider.getMyOrders().catch(() => [] as GuestOrderView[])]);
+      const seen = new Set<string>();
+      setOrders([...guest, ...mine].filter((o) => (seen.has(o.id) ? false : (seen.add(o.id), true))).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
     } catch (e) {
       setError(e instanceof NetworkError ? 'ما في اتصال. حاول كمان شوي.' : 'ما قدرنا نجيب الطلبات.');
     } finally {
@@ -113,7 +115,7 @@ export default function MyOrders() {
                     <XCircle className="size-4" /> {STATUS_LABELS[o.status]}
                   </p>
                 )}
-                {o.status === 'pending' && (
+                {o.status === 'pending' && tokenFor(o.id) && (
                   <button className="mt-3 text-[13px] font-semibold text-danger" onClick={() => setCancel(o)}>
                     إلغاء الطلب
                   </button>

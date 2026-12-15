@@ -1,6 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
+  AppNotification,
   BusinessSettings,
+  CustomerAccount,
+  CustomerAddress,
+  Promotion,
   CreatedOrder,
   Driver,
   GuestOrderView,
@@ -110,10 +114,23 @@ function orderFromRow(r: Row): Order {
 }
 
 const catFromRow = (r: Row): ServiceCategory => ({ id: r.id, name: r.name, description: r.description ?? '', icon: r.icon, kind: r.kind, active: r.active, sortOrder: r.sort_order });
-const placeFromRow = (r: Row): Place => ({ id: r.id, nameAr: r.name_ar, nameEn: r.name_en ?? '', category: r.category, address: r.address, neighborhood: r.neighborhood ?? '', lat: r.lat, lng: r.lng, phone: r.phone ?? '', openingHours: r.opening_hours ?? '', verification: r.verification, lastVerifiedAt: r.last_verified_at, mapsUrl: r.maps_url ?? '' });
+const placeFromRow = (r: Row): Place => ({ id: r.id, nameAr: r.name_ar, nameEn: r.name_en ?? '', category: r.category, address: r.address, neighborhood: r.neighborhood ?? '', lat: r.lat, lng: r.lng, phone: r.phone ?? '', openingHours: r.opening_hours ?? '', verification: r.verification, lastVerifiedAt: r.last_verified_at, mapsUrl: r.maps_url ?? '', merchantId: r.merchant_id ?? null, listed: r.listed ?? true });
 const placeCatFromRow = (r: Row): PlaceCategoryDef => ({ id: r.id, name: r.name, icon: r.icon, sortOrder: r.sort_order, active: r.active });
-const merchantFromRow = (r: Row): Merchant => ({ id: r.id, publicId: r.public_id, name: r.name, contactPerson: r.contact_person, phone: r.phone, address: r.address, neighborhood: r.neighborhood, lat: r.lat, lng: r.lng, agreedRate: r.agreed_rate != null ? Number(r.agreed_rate) : null, notes: r.notes ?? '', active: r.active, createdAt: r.created_at });
+const merchantFromRow = (r: Row): Merchant => ({ id: r.id, publicId: r.public_id, name: r.name, contactPerson: r.contact_person, phone: r.phone, address: r.address, neighborhood: r.neighborhood, lat: r.lat, lng: r.lng, agreedRate: r.agreed_rate != null ? Number(r.agreed_rate) : null, notes: r.notes ?? '', active: r.active, placeCategory: r.place_category ?? 'shop', listed: r.listed ?? true, createdAt: r.created_at });
 const driverFromRow = (r: Row): Driver => ({ id: r.id, name: r.name, phone: r.phone, availability: r.availability, active: r.active, vehicle: r.vehicle });
+
+const promoFromRow = (r: Row): Promotion => ({ id: r.id, kind: r.kind, title: r.title, subtitle: r.subtitle, imageUrl: r.image_url, linkUrl: r.link_url, placeId: r.place_id, priceText: r.price_text, startsAt: r.starts_at, endsAt: r.ends_at, active: r.active, sortOrder: r.sort_order });
+const notifFromRow = (r: Row): AppNotification => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, link: r.link, imageUrl: r.image_url, createdAt: r.created_at });
+const addressFromRow = (r: Row): CustomerAddress => ({ id: r.id, kind: r.kind, label: r.label, neighborhood: r.neighborhood, street: r.street, details: r.details, lat: r.lat, lng: r.lng });
+
+const OTP_ERRORS: Record<string, string> = {
+  invalid_phone: 'اكتب رقم موبايل سوري صحيح (09XXXXXXXX)',
+  rate_limited: 'طلبت كود كتير. استنى شوي وجرّب كمان مرة',
+  sms_failed: 'ما قدرنا نبعت الرسالة هلق. جرّب بعد شوي',
+  expired: 'الكود انتهى، اطلب كود جديد',
+  wrong_code: 'الكود غلط',
+  too_many_attempts: 'جرّبت كتير. اطلب كود جديد',
+};
 
 const PAYMENT_KINDS: LedgerType[] = ['delivery_fee', 'other_income', 'cod_collected', 'customer_purchase', 'purchase_reimbursed'];
 
@@ -136,6 +153,36 @@ export async function createSupabaseProvider(): Promise<DataProvider> {
     const r = roles.map((x) => x.role as Role);
     if (!r.some((x) => ['owner', 'admin', 'dispatcher', 'courier'].includes(x))) return null;
     return { id: u.id, email: u.email ?? '', displayName: (u.user_metadata?.name as string) || u.email || '', roles: r };
+  }
+
+  async function customer(): Promise<CustomerAccount | null> {
+    const { data } = await sb.auth.getSession();
+    const u = data.session?.user;
+    if (!u) return null;
+    const r = (await run(sb.from('customer_profiles').select('id, phone, name').eq('id', u.id).maybeSingle())) as Row | null;
+    return r ? { id: r.id, phone: r.phone, name: r.name } : null;
+  }
+  async function mustCustomer() {
+    const c = await customer();
+    if (!c) throw new AuthError('سجّل دخول أول');
+    return c;
+  }
+  async function phoneAuth(body: Record<string, string>) {
+    const { data, error } = await sb.functions.invoke('phone-auth', { body });
+    let payload: Row | null = data as Row | null;
+    if (error) {
+      try {
+        payload = await (error as any).context?.json?.();
+      } catch {
+        payload = null;
+      }
+      if (!payload) throw new NetworkError(String(error.message || error));
+    }
+    if (payload?.error) {
+      if (payload.error === 'rate_limited') throw new RateLimitError();
+      throw new ValidationError(OTP_ERRORS[payload.error] || 'صار خطأ، جرّب كمان مرة');
+    }
+    return payload as Row;
   }
 
   const getOrder = async (id: string) => {
@@ -165,11 +212,11 @@ export async function createSupabaseProvider(): Promise<DataProvider> {
     async searchPlaces(query, limit = 8) {
       const s = query.trim().replace(/[%_,()]/g, ' ');
       if (!s) return [];
-      const rows = (await run(sb.from('places').select('*').or(`name_ar.ilike.%${s}%,name_en.ilike.%${s}%,neighborhood.ilike.%${s}%`).limit(limit))) as Row[];
+      const rows = (await run(sb.from('places').select('*').eq('listed', true).or(`name_ar.ilike.%${s}%,name_en.ilike.%${s}%,neighborhood.ilike.%${s}%`).limit(limit))) as Row[];
       return rows.map(placeFromRow);
     },
     async browsePlaces(category, limit = 300) {
-      let q = sb.from('places').select('*').order('name_ar').limit(limit);
+      let q = sb.from('places').select('*').eq('listed', true).order('name_ar').limit(limit);
       if (category) q = q.eq('category', category);
       return ((await run(q)) as Row[]).map(placeFromRow);
     },
@@ -318,7 +365,7 @@ export async function createSupabaseProvider(): Promise<DataProvider> {
       return ((await run(sb.from('merchants').select('*').order('created_at', { ascending: false }))) as Row[]).map(merchantFromRow);
     },
     async saveMerchant(m) {
-      const row = { name: m.name, contact_person: m.contactPerson, phone: m.phone, address: m.address, neighborhood: m.neighborhood, lat: m.lat, lng: m.lng, agreed_rate: m.agreedRate ?? null, notes: m.notes || null, active: m.active };
+      const row = { name: m.name, contact_person: m.contactPerson, phone: m.phone, address: m.address, neighborhood: m.neighborhood, lat: m.lat, lng: m.lng, agreed_rate: m.agreedRate ?? null, notes: m.notes || null, active: m.active, place_category: m.placeCategory || 'shop', listed: m.listed !== false };
       const r = m.id ? ((await run(sb.from('merchants').update(row).eq('id', m.id).select().single())) as Row) : ((await run(sb.from('merchants').insert(row).select().single())) as Row);
       return merchantFromRow(r);
     },
@@ -350,6 +397,96 @@ export async function createSupabaseProvider(): Promise<DataProvider> {
     async listAudit() {
       const rows = (await run(sb.from('audit_logs').select('*').order('at', { ascending: false }).limit(200))) as Row[];
       return rows.map((r) => ({ id: String(r.id), at: r.at, actor: r.actor_label || r.actor || 'system', action: r.action, entity: r.entity, entityId: r.entity_id }));
+    },
+
+    // ---- promotions ----
+    async listPromotions(kind) {
+      const now = Date.now();
+      const rows = (await run(sb.from('promotions').select('*').eq('kind', kind).eq('active', true).order('sort_order').limit(50))) as Row[];
+      return rows.map(promoFromRow).filter((p) => (!p.startsAt || Date.parse(p.startsAt) <= now) && (!p.endsAt || Date.parse(p.endsAt) > now));
+    },
+    async listAllPromotions() {
+      return ((await run(sb.from('promotions').select('*').order('kind').order('sort_order'))) as Row[]).map(promoFromRow);
+    },
+    async savePromotion(p) {
+      const row = { kind: p.kind, title: p.title, subtitle: p.subtitle, image_url: p.imageUrl, link_url: p.linkUrl || null, place_id: p.placeId || null, price_text: p.priceText || null, starts_at: p.startsAt || null, ends_at: p.endsAt || null, active: p.active, sort_order: p.sortOrder, updated_at: new Date().toISOString() };
+      const r = p.id ? ((await run(sb.from('promotions').update(row).eq('id', p.id).select().single())) as Row) : ((await run(sb.from('promotions').insert(row).select().single())) as Row);
+      return promoFromRow(r);
+    },
+    async deletePromotion(id) {
+      await run(sb.from('promotions').delete().eq('id', id));
+    },
+    async uploadImage(file, name) {
+      const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+      const path = `promos/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${name.replace(/[^a-z0-9]/gi, '').slice(0, 20) || 'img'}.${ext}`;
+      const { error } = await sb.storage.from('media').upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
+      if (error) throw mapError(error);
+      return sb.storage.from('media').getPublicUrl(path).data.publicUrl;
+    },
+
+    // ---- notifications ----
+    async listNotifications() {
+      return ((await run(sb.from('customer_notifications').select('*').order('created_at', { ascending: false }).limit(50))) as Row[]).map(notifFromRow);
+    },
+    async listSentNotifications() {
+      const rows = (await run(sb.from('customer_notifications').select('*, customer_profiles(phone)').order('created_at', { ascending: false }).limit(200))) as Row[];
+      return rows.map((r) => ({ ...notifFromRow(r), phone: r.customer_profiles?.phone }));
+    },
+    async sendNotification(n) {
+      if (n.title.trim().length < 2) throw new ValidationError('اكتب عنوان الإشعار');
+      let accountId: string | null = null;
+      if (n.phone) {
+        const { syrianMobile } = await import('@/utils/phone');
+        const p = syrianMobile(n.phone);
+        const r = p ? ((await run(sb.from('customer_profiles').select('id').eq('phone', p).maybeSingle())) as Row | null) : null;
+        if (!r) throw new ValidationError('ما في زبون مسجّل بهالرقم');
+        accountId = r.id;
+      }
+      const { data } = await sb.auth.getUser();
+      await run(sb.from('customer_notifications').insert({ account_id: accountId, kind: accountId ? 'direct' : 'broadcast', title: n.title.trim(), body: n.body.trim(), link: n.link || null, image_url: n.imageUrl || null, created_by: data.user?.id ?? null }));
+    },
+    async deleteNotification(id) {
+      await run(sb.from('customer_notifications').delete().eq('id', id));
+    },
+
+    // ---- customer accounts ----
+    async requestOtp(phone) {
+      const r = await phoneAuth({ action: 'send', phone });
+      return { devCode: r.devCode || undefined };
+    },
+    async verifyOtp(phone, code) {
+      const r = await phoneAuth({ action: 'verify', phone, code });
+      const { error } = await sb.auth.verifyOtp({ type: 'magiclink', token_hash: r.tokenHash });
+      if (error) throw new AuthError('ما قدرنا نكمّل تسجيل الدخول، جرّب كمان مرة');
+      const c = await customer();
+      if (!c) throw new AuthError('ما قدرنا نكمّل تسجيل الدخول، جرّب كمان مرة');
+      return c;
+    },
+    currentCustomer: () => customer().catch(() => null),
+    async updateCustomerName(name) {
+      const c = await mustCustomer();
+      const r = (await run(sb.from('customer_profiles').update({ name: name.trim().slice(0, 80) }).eq('id', c.id).select('id, phone, name').single())) as Row;
+      return { id: r.id, phone: r.phone, name: r.name };
+    },
+    async customerSignOut() {
+      await sb.auth.signOut();
+    },
+    async listAddresses() {
+      await mustCustomer();
+      return ((await run(sb.from('customer_addresses').select('*').order('created_at'))) as Row[]).map(addressFromRow);
+    },
+    async saveAddress(a) {
+      const c = await mustCustomer();
+      const row = { account_id: c.id, kind: a.kind, label: a.label.trim().slice(0, 40), neighborhood: a.neighborhood.trim().slice(0, 80), street: a.street.trim().slice(0, 120), details: a.details.trim().slice(0, 300), lat: a.lat, lng: a.lng, updated_at: new Date().toISOString() };
+      const r = a.id ? ((await run(sb.from('customer_addresses').update(row).eq('id', a.id).select().single())) as Row) : ((await run(sb.from('customer_addresses').insert(row).select().single())) as Row);
+      return addressFromRow(r);
+    },
+    async deleteAddress(id) {
+      await run(sb.from('customer_addresses').delete().eq('id', id));
+    },
+    async getMyOrders() {
+      if (!(await customer())) return [];
+      return ((await run(sb.rpc('get_my_orders'))) as GuestOrderView[]) || [];
     },
   };
 }

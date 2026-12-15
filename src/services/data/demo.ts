@@ -1,5 +1,9 @@
 import type {
+  AppNotification,
   AuditEntry,
+  CustomerAccount,
+  CustomerAddress,
+  Promotion,
   BusinessSettings,
   CreatedOrder,
   Driver,
@@ -20,6 +24,7 @@ import { DEFAULT_CATEGORIES, DEFAULT_PLACE_CATEGORIES, DEFAULT_SETTINGS, IDLIB_C
 
 import { canTransition } from '@/features/orders/status';
 import { randomToken, sha256Hex, stopSummary, uuid } from '@/utils/format';
+import { syrianMobile } from '@/utils/phone';
 import { AuthError, NetworkError, RateLimitError, ValidationError, type DataProvider } from './types';
 import { formatRef, toGuestView, validateAndBuild } from './orderFactory';
 import { computeServiceStatus } from './serviceStatus';
@@ -35,6 +40,7 @@ import { resolveSchedule } from '@/features/booking/schema';
 
 const DB_KEY = 'wassilli.demo.db.v1';
 const SESSION_KEY = 'wassilli.demo.session';
+const CUSTOMER_KEY = 'wassilli.demo.customer';
 export const DEMO_CREDENTIALS = { email: 'demo@wassilli.app', password: 'demo1234' };
 
 interface DemoDb {
@@ -49,6 +55,11 @@ interface DemoDb {
   ledger: LedgerEntry[];
   audit: AuditEntry[];
   rate: { phone: string; at: number }[];
+  promotions?: Promotion[];
+  notifications?: (AppNotification & { accountId?: string | null })[];
+  customers?: (CustomerAccount & { addresses: CustomerAddress[] })[];
+  otps?: { phone: string; code: string; at: number; attempts: number }[];
+  orderAccounts?: Record<string, string>;
 }
 
 const DEMO_TAG = '[تجريبي]';
@@ -141,7 +152,7 @@ function seed(): DemoDb {
     mk(4, 'pending', { sched: [tomorrow, '10:00', '11:00', '12:00'] }),
     mk(5, 'confirmed', { sched: [tomorrow, '10:30', '11:30', '13:00'] }),
   ];
-  return {
+  const db: DemoDb = {
     seq: 5,
     settings: { ...DEFAULT_SETTINGS },
     categories,
@@ -153,8 +164,49 @@ function seed(): DemoDb {
     ledger: [],
     audit: [],
     rate: [],
+    ...extrasSeed(),
+  };
+  syncMerchantPlace(db, merchant);
+  return db;
+}
+
+/** Clearly labelled demo banners/offers. Images are inline SVG, no network. */
+function demoImage(bg: string, text: string) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600"><rect width="1200" height="600" fill="${bg}"/><text x="600" y="320" font-family="sans-serif" font-size="72" font-weight="700" fill="#fff" text-anchor="middle">${text}</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+function extrasSeed(): Pick<DemoDb, 'promotions' | 'notifications' | 'customers' | 'otps' | 'orderAccounts'> {
+  const iso = new Date().toISOString();
+  return {
+    promotions: [
+      { id: uuid(), kind: 'banner', title: 'توصيل سريع بإدلب', subtitle: 'من باب لباب', imageUrl: demoImage('#16A34A', 'وصّللي — بانر تجريبي'), linkUrl: '/book', active: true, sortOrder: 1 },
+      { id: uuid(), kind: 'banner', title: 'احجز موعد لبكرا', subtitle: '', imageUrl: demoImage('#17212B', 'احجز موعد مسبق'), linkUrl: '/book?schedule=1', active: true, sortOrder: 2 },
+      { id: uuid(), kind: 'offer', title: `خصم على أول توصيل ${DEMO_TAG}`, subtitle: 'عرض تجريبي للتجربة فقط', imageUrl: demoImage('#F59E0B', 'عرض تجريبي'), priceText: '٢٠٪ خصم', active: true, sortOrder: 1 },
+    ],
+    notifications: [{ id: uuid(), kind: 'broadcast', title: 'أهلاً فيك بوصّللي 👋', body: 'هاد إشعار تجريبي. الإدارة فيها تبعت إشعارات لكل الزبائن من لوحة التحكم.', createdAt: iso, accountId: null }],
+    customers: [],
+    otps: [],
+    orderAccounts: {},
   };
 }
+
+function extras(db: DemoDb) {
+  if (!db.promotions) Object.assign(db, extrasSeed());
+  return db as Required<DemoDb>;
+}
+
+function currentCustomerId(): string | null {
+  return localStorage.getItem(CUSTOMER_KEY);
+}
+
+function requireCustomer(db: DemoDb) {
+  const id = currentCustomerId();
+  const c = id ? extras(db).customers.find((x) => x.id === id) : null;
+  if (!c) throw new AuthError('سجّل دخول أول');
+  return c;
+}
+
+const promoLive = (p: Promotion, now = Date.now()) => p.active && (!p.startsAt || Date.parse(p.startsAt) <= now) && (!p.endsAt || Date.parse(p.endsAt) > now);
 
 function load(): DemoDb {
   try {
@@ -193,6 +245,14 @@ function audit(db: DemoDb, action: string, entity: string, entityId?: string) {
   const u = localStorage.getItem(SESSION_KEY);
   db.audit.unshift({ id: uuid(), at: new Date().toISOString(), actor: u ? (JSON.parse(u) as StaffUser).email : 'system', action, entity, entityId });
   db.audit = db.audit.slice(0, 500);
+}
+
+/** Same rule as the DB trigger: every merchant has one linked directory entry. */
+function syncMerchantPlace(db: DemoDb, m: Merchant) {
+  const fields = { nameAr: m.name, category: m.placeCategory || 'shop', address: m.address, neighborhood: m.neighborhood, lat: m.lat, lng: m.lng, listed: m.active && m.listed !== false, merchantId: m.id };
+  const p = db.places.find((x) => x.merchantId === m.id);
+  if (p) Object.assign(p, fields);
+  else db.places.unshift({ id: uuid(), phone: '', openingHours: '', verification: 'verified', lastVerifiedAt: new Date().toISOString(), ...fields });
 }
 
 const cats = (db: DemoDb): PlaceCategoryDef[] => {
@@ -239,13 +299,13 @@ export function createDemoProvider(opts: { latency?: number } = {}): DataProvide
       withDb((db) => {
         const s = q.trim().toLowerCase();
         if (!s) return [];
-        return db.places.filter((p) => p.nameAr.toLowerCase().includes(s) || (p.nameEn || '').toLowerCase().includes(s) || (p.neighborhood || '').includes(s)).slice(0, limit);
+        return db.places.filter((p) => p.listed !== false && (p.nameAr.toLowerCase().includes(s) || (p.nameEn || '').toLowerCase().includes(s) || (p.neighborhood || '').includes(s))).slice(0, limit);
       }, 60),
     browsePlaces: (category, limit = 200) =>
       withDb((db) => {
         const hidden = new Set(cats(db).filter((c) => !c.active).map((c) => c.id));
         return db.places
-          .filter((p) => !hidden.has(p.category) && (!category || p.category === category))
+          .filter((p) => p.listed !== false && !hidden.has(p.category) && (!category || p.category === category))
           .sort((a, b) => a.nameAr.localeCompare(b.nameAr, 'ar'))
           .slice(0, limit);
       }, 60),
@@ -276,6 +336,8 @@ export function createDemoProvider(opts: { latency?: number } = {}): DataProvide
         const iso = new Date().toISOString();
         const order = { ...built, id: uuid(), ref: formatRef(db.seq), createdAt: iso, updatedAt: iso, history: [{ status: 'pending' as OrderStatus, at: iso }], driverId: db.drivers[0]?.id ?? null };
         db.orders.unshift({ ...order, accessTokenHash: hash, idempotencyKey: input.idempotencyKey });
+        const acc = currentCustomerId();
+        if (acc && extras(db).customers.some((c) => c.id === acc)) extras(db).orderAccounts[order.id] = acc;
         return { id: order.id, ref: order.ref, accessToken: token, duplicate: false, order };
       });
     },
@@ -328,6 +390,9 @@ export function createDemoProvider(opts: { latency?: number } = {}): DataProvide
           o.status = status;
           if (status === 'cancelled' || status === 'rejected') o.cancelReason = note;
           o.history.push({ status, at: new Date().toISOString(), note, by: requireStaff().email });
+          const acc = extras(db).orderAccounts[o.id];
+          const title = ORDER_NOTIFY[status];
+          if (acc && title) extras(db).notifications.unshift({ id: uuid(), kind: 'order', title, body: `طلب رقم ${o.ref}`, link: '/my-orders', createdAt: new Date().toISOString(), accountId: acc });
         });
         audit(db, `status:${status}`, 'order', id);
         return r;
@@ -442,6 +507,7 @@ export function createDemoProvider(opts: { latency?: number } = {}): DataProvide
         const i = db.merchants.findIndex((x) => x.id === v.id);
         if (i >= 0) db.merchants[i] = v;
         else db.merchants.unshift(v);
+        syncMerchantPlace(db, v);
         audit(db, 'save', 'merchant', v.id);
         return v;
       }),
@@ -461,8 +527,145 @@ export function createDemoProvider(opts: { latency?: number } = {}): DataProvide
         audit(db, 'delete', 'ledger', id);
       }),
     listAudit: () => staff((db) => db.audit),
+
+    // ---- promotions ----
+    listPromotions: (kind) => withDb((db) => extras(db).promotions.filter((p) => p.kind === kind && promoLive(p)).sort((a, b) => a.sortOrder - b.sortOrder), 0),
+    listAllPromotions: () => staff((db) => [...extras(db).promotions].sort((a, b) => a.kind.localeCompare(b.kind) || a.sortOrder - b.sortOrder)),
+    savePromotion: (p) =>
+      staff((db) => {
+        const list = extras(db).promotions;
+        const v = { ...p, id: p.id || uuid() };
+        const i = list.findIndex((x) => x.id === v.id);
+        if (i >= 0) list[i] = v;
+        else list.push(v);
+        audit(db, 'save', 'promotion', v.id);
+        return v;
+      }),
+    deletePromotion: (id) =>
+      staff((db) => {
+        db.promotions = extras(db).promotions.filter((p) => p.id !== id);
+        audit(db, 'delete', 'promotion', id);
+      }),
+    uploadImage: async (file) => {
+      requireStaff();
+      return await new Promise<string>((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result));
+        r.onerror = () => reject(new ValidationError('ما قدرنا نقرأ الصورة'));
+        r.readAsDataURL(file);
+      });
+    },
+
+    // ---- notifications ----
+    listNotifications: () =>
+      withDb((db) => {
+        const acc = currentCustomerId();
+        return extras(db)
+          .notifications.filter((n) => !n.accountId || n.accountId === acc)
+          .map(({ accountId: _a, ...n }) => n);
+      }, 0),
+    listSentNotifications: () =>
+      staff((db) =>
+        extras(db).notifications.map(({ accountId, ...n }) => ({ ...n, phone: accountId ? extras(db).customers.find((c) => c.id === accountId)?.phone : undefined })),
+      ),
+    sendNotification: (n) =>
+      staff((db) => {
+        if (n.title.trim().length < 2) throw new ValidationError('اكتب عنوان الإشعار');
+        let accountId: string | null = null;
+        if (n.phone) {
+          const p = syrianMobile(n.phone);
+          const c = extras(db).customers.find((x) => x.phone === p);
+          if (!c) throw new ValidationError('ما في زبون مسجّل بهالرقم');
+          accountId = c.id;
+        }
+        extras(db).notifications.unshift({ id: uuid(), kind: accountId ? 'direct' : 'broadcast', title: n.title.trim(), body: n.body.trim(), link: n.link || null, imageUrl: n.imageUrl || null, createdAt: new Date().toISOString(), accountId });
+        audit(db, 'send', 'notification');
+      }),
+    deleteNotification: (id) =>
+      staff((db) => {
+        db.notifications = extras(db).notifications.filter((n) => n.id !== id);
+      }),
+
+    // ---- customer accounts ----
+    requestOtp: (phone) =>
+      withDb((db) => {
+        const p = syrianMobile(phone);
+        if (!p) throw new ValidationError('اكتب رقم موبايل سوري صحيح (09XXXXXXXX)');
+        const now = Date.now();
+        const e = extras(db);
+        e.otps = e.otps.filter((o) => now - o.at < 600_000);
+        if (e.otps.filter((o) => o.phone === p).length >= 3) throw new RateLimitError();
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        e.otps.push({ phone: p, code, at: now, attempts: 0 });
+        return { devCode: code };
+      }),
+    verifyOtp: (phone, code) =>
+      withDb((db) => {
+        const p = syrianMobile(phone);
+        const e = extras(db);
+        const o = [...e.otps].reverse().find((x) => x.phone === p && Date.now() - x.at < 600_000);
+        if (!o || o.attempts >= 5) throw new ValidationError('الكود انتهى، اطلب كود جديد');
+        o.attempts += 1;
+        if (o.code !== code.trim()) throw new ValidationError('الكود غلط');
+        e.otps = e.otps.filter((x) => x !== o);
+        let c = e.customers.find((x) => x.phone === p);
+        if (!c) {
+          c = { id: uuid(), phone: p, name: '', addresses: [] };
+          e.customers.push(c);
+        }
+        localStorage.setItem(CUSTOMER_KEY, c.id);
+        return { id: c.id, phone: c.phone, name: c.name };
+      }, 300),
+    currentCustomer: () =>
+      withDb((db) => {
+        const id = currentCustomerId();
+        const c = id ? extras(db).customers.find((x) => x.id === id) : null;
+        return c ? { id: c.id, phone: c.phone, name: c.name } : null;
+      }, 0),
+    updateCustomerName: (name) =>
+      withDb((db) => {
+        const c = requireCustomer(db);
+        c.name = name.trim().slice(0, 80);
+        return { id: c.id, phone: c.phone, name: c.name };
+      }),
+    customerSignOut: async () => localStorage.removeItem(CUSTOMER_KEY),
+    listAddresses: () => withDb((db) => requireCustomer(db).addresses, 0),
+    saveAddress: (a) =>
+      withDb((db) => {
+        const c = requireCustomer(db);
+        const v = { ...a, id: a.id || uuid() };
+        const i = c.addresses.findIndex((x) => x.id === v.id);
+        if (i >= 0) c.addresses[i] = v;
+        else {
+          if (c.addresses.length >= 20) throw new ValidationError('وصلت للحد الأقصى من العناوين');
+          c.addresses.push(v);
+        }
+        return v;
+      }),
+    deleteAddress: (id) =>
+      withDb((db) => {
+        const c = requireCustomer(db);
+        c.addresses = c.addresses.filter((x) => x.id !== id);
+      }),
+    getMyOrders: () =>
+      withDb((db) => {
+        const id = currentCustomerId();
+        if (!id) return [];
+        const map = extras(db).orderAccounts;
+        return db.orders.filter((o) => map[o.id] === id).map(toGuestView);
+      }, 120),
   };
 }
+
+const ORDER_NOTIFY: Partial<Record<OrderStatus, string>> = {
+  confirmed: 'تأكد طلبك ✅',
+  picking_up: 'المندوب بالطريق للاستلام 🛵',
+  picked_up: 'استلمنا طلبك 📦',
+  in_transit: 'طلبك بالطريق إلك 🛵',
+  delivered: 'وصل طلبك 🎉',
+  rejected: 'ما قدرنا ناخد طلبك',
+  cancelled: 'انلغى طلبك',
+};
 
 // exported for tests
 export const __demo = { load, save, DB_KEY, zonedToUtc, stopSummary };

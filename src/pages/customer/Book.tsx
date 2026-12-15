@@ -18,7 +18,7 @@ const STEP_TITLES = ['الخدمة', 'الاستلام', 'التسليم', 'ال
 export const LAST_ORDER_KEY = 'wassilli.lastOrder';
 
 export default function Book() {
-  const { categories } = useApp();
+  const { categories, customer } = useApp();
   const provider = useProvider();
   const navigate = useNavigate();
   const online = useOnline();
@@ -41,6 +41,7 @@ export default function Book() {
     merged.pickup = { ...emptyStop(), ...(d?.data?.pickup || {}) };
     merged.dropoff = { ...emptyStop(), ...(d?.data?.dropoff || {}) };
     if (params.get('schedule')) merged.schedule = { ...merged.schedule, mode: 'scheduled' };
+    if (customer && !merged.customer?.phone) merged.customer = { name: merged.customer?.name || customer.name, phone: '0' + customer.phone.slice(3) };
     return { data: merged, step: d?.step || 1, pending: !!d?.pendingSubmit };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

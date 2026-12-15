@@ -1,5 +1,5 @@
 import { NavLink, Navigate, Outlet, useLocation, Link } from 'react-router';
-import { LayoutDashboard, ListChecks, CalendarDays, Wallet, MoreHorizontal, LogOut, Settings, Tags, Store, MapPinned, Bike, ScrollText, Globe } from 'lucide-react';
+import { LayoutDashboard, ListChecks, CalendarDays, Wallet, MoreHorizontal, LogOut, Settings, Tags, Store, MapPinned, Bike, ScrollText, Globe, Images, BellRing } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApp } from '@/app/AppContext';
 import { DemoBanner, OfflineBanner } from '@/components/layout/Banners';
@@ -20,6 +20,8 @@ const MORE = [
   { to: '/dashboard/settings', label: 'إعدادات الشغل', icon: Settings },
   { to: '/dashboard/categories', label: 'أنواع الخدمات', icon: Tags },
   { to: '/dashboard/merchants', label: 'المحلات والتجار', icon: Store },
+  { to: '/dashboard/promotions', label: 'البانرات والعروض', icon: Images },
+  { to: '/dashboard/notifications', label: 'إرسال إشعارات', icon: BellRing },
   { to: '/dashboard/places', label: 'دليل الأماكن', icon: MapPinned },
   { to: '/dashboard/drivers', label: 'المندوبين', icon: Bike },
   { to: '/dashboard/audit', label: 'سجل العمليات', icon: ScrollText },

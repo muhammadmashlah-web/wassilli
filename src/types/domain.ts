@@ -190,6 +190,10 @@ export interface Place {
   lastVerifiedAt?: ISODateTime | null;
   /** Google Maps link the admin pasted (kept so drivers can open it). */
   mapsUrl?: string;
+  /** Set when this directory entry mirrors a merchant (kept in sync by the backend). */
+  merchantId?: UUID | null;
+  /** Shown to customers (search, directory, home). */
+  listed?: boolean;
 }
 
 export interface Merchant {
@@ -205,6 +209,10 @@ export interface Merchant {
   agreedRate?: number | null;
   notes?: string;
   active: boolean;
+  /** Directory category used when the shop is shown to customers. */
+  placeCategory?: string;
+  /** Show the shop in the customer app (directory, search, home). */
+  listed?: boolean;
   isDemo?: boolean;
   createdAt: ISODateTime;
 }
@@ -294,4 +302,62 @@ export interface StaffUser {
   email: string;
   displayName: string;
   roles: Role[];
+}
+
+// ---------- customer accounts, notifications, promotions ----------
+
+export type AddressKind = 'home' | 'work' | 'other';
+
+export interface CustomerAccount {
+  id: UUID;
+  /** International digits, 9639XXXXXXXX */
+  phone: string;
+  name: string;
+}
+
+export interface CustomerAddress {
+  id: UUID;
+  kind: AddressKind;
+  label: string;
+  neighborhood: string;
+  street: string;
+  details: string;
+  lat: number | null;
+  lng: number | null;
+}
+
+export interface AppNotification {
+  id: UUID;
+  kind: 'broadcast' | 'direct' | 'order';
+  title: string;
+  body: string;
+  link?: string | null;
+  imageUrl?: string | null;
+  createdAt: ISODateTime;
+}
+
+export interface NewNotification {
+  title: string;
+  body: string;
+  link?: string;
+  imageUrl?: string;
+  /** Empty = send to everyone. Otherwise the customer's phone. */
+  phone?: string;
+}
+
+export type PromotionKind = 'banner' | 'offer';
+
+export interface Promotion {
+  id: UUID;
+  kind: PromotionKind;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  linkUrl?: string | null;
+  placeId?: UUID | null;
+  priceText?: string | null;
+  startsAt?: ISODateTime | null;
+  endsAt?: ISODateTime | null;
+  active: boolean;
+  sortOrder: number;
 }

@@ -50,3 +50,9 @@ export function telLink(phone: string): string {
   const n = normalizePhone(phone);
   return n ? `tel:+${n}` : '';
 }
+
+/** Syrian mobile only (09XXXXXXXX / +9639XXXXXXXX). Returns "9639XXXXXXXX" or "". */
+export function syrianMobile(input: string): string {
+  const n = normalizePhone(input);
+  return /^9639\d{8}$/.test(n) ? n : '';
+}
