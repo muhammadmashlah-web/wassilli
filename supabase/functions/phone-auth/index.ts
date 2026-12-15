@@ -20,7 +20,7 @@
 //             SMS_HTTP_BODY    optional POST body template with {phone} {message} {code}
 //             SMS_HTTP_HEADERS optional JSON object of headers
 //             SMS_PHONE_FORMAT intl (9639…, default) | local (09…) | plus (+9639…)
-//   OTP_DEV_MODE = "true" returns the code in the response when no provider is
+//   OTP_DEV_MODE: while no SMS_PROVIDER is set, the code is returned in the response (default on, owner's choice 2026-12-15); set "false" to turn off.
 //             set. FOR TESTING ONLY: anyone could sign in as any number.
 //   OTP_SECRET  optional extra pepper for hashing codes.
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -133,7 +133,7 @@ Deno.serve(async (req) => {
       const ok = await sendSms(phone, code).catch(() => false);
       return ok ? json({ ok: true }) : json({ error: 'sms_failed' }, 502);
     }
-    if (env('OTP_DEV_MODE') === 'true') return json({ ok: true, devCode: code });
+    if (env('OTP_DEV_MODE', 'true') !== 'false') return json({ ok: true, devCode: code });
     return json({ error: 'sms_failed' }, 503);
   }
 
