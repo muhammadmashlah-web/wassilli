@@ -24,9 +24,11 @@ begin
   return new;
 end $$;
 
-drop trigger if exists merchants_sync_place on public.merchants;
-create trigger merchants_sync_place after insert or update on public.merchants
+create or replace trigger merchants_sync_place after insert or update on public.merchants
   for each row execute function public.tg_merchant_place();
 
 -- backfill existing merchants
-update public.merchants set updated_at = updated_at;
+insert into public.places(name_ar, category, address, neighborhood, lat, lng, verification, last_verified_at, merchant_id, listed)
+select name, place_category, coalesce(address, ''), nullif(neighborhood, ''), lat, lng, 'verified', now(), id, active and listed
+from public.merchants
+on conflict (merchant_id) do nothing;
