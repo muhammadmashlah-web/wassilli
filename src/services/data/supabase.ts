@@ -426,10 +426,10 @@ export async function createSupabaseProvider(): Promise<DataProvider> {
 
     // ---- notifications ----
     async listNotifications() {
-      return ((await run(sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(50))) as Row[]).map(notifFromRow);
+      return ((await run(sb.from('customer_notifications').select('*').order('created_at', { ascending: false }).limit(50))) as Row[]).map(notifFromRow);
     },
     async listSentNotifications() {
-      const rows = (await run(sb.from('notifications').select('*, customer_profiles(phone)').order('created_at', { ascending: false }).limit(200))) as Row[];
+      const rows = (await run(sb.from('customer_notifications').select('*, customer_profiles(phone)').order('created_at', { ascending: false }).limit(200))) as Row[];
       return rows.map((r) => ({ ...notifFromRow(r), phone: r.customer_profiles?.phone }));
     },
     async sendNotification(n) {
@@ -443,10 +443,10 @@ export async function createSupabaseProvider(): Promise<DataProvider> {
         accountId = r.id;
       }
       const { data } = await sb.auth.getUser();
-      await run(sb.from('notifications').insert({ account_id: accountId, kind: accountId ? 'direct' : 'broadcast', title: n.title.trim(), body: n.body.trim(), link: n.link || null, image_url: n.imageUrl || null, created_by: data.user?.id ?? null }));
+      await run(sb.from('customer_notifications').insert({ account_id: accountId, kind: accountId ? 'direct' : 'broadcast', title: n.title.trim(), body: n.body.trim(), link: n.link || null, image_url: n.imageUrl || null, created_by: data.user?.id ?? null }));
     },
     async deleteNotification(id) {
-      await run(sb.from('notifications').delete().eq('id', id));
+      await run(sb.from('customer_notifications').delete().eq('id', id));
     },
 
     // ---- customer accounts ----

@@ -104,7 +104,7 @@ language sql stable security definer set search_path = public, extensions as $$
 $$;
 
 -- ---------- notifications ----------
-create table if not exists public.notifications (
+create table if not exists public.customer_notifications (
   id uuid primary key default gen_random_uuid(),
   account_id uuid references public.customer_profiles(id),   -- null = everyone
   kind text not null default 'broadcast' check (kind in ('broadcast','direct','order')),
@@ -116,10 +116,10 @@ create table if not exists public.notifications (
   created_by uuid,
   created_at timestamptz not null default now()
 );
-create index if not exists notifications_account_idx on public.notifications(account_id, created_at desc);
-alter table public.notifications enable row level security;
-create policy notifications_read on public.notifications for select using (account_id is null or account_id = auth.uid() or public.is_staff());
-create policy notifications_staff_write on public.notifications for all
+create index if not exists customer_notifications_account_idx on public.customer_notifications(account_id, created_at desc);
+alter table public.customer_notifications enable row level security;
+create policy customer_notifications_read on public.customer_notifications for select using (account_id is null or account_id = auth.uid() or public.is_staff());
+create policy customer_notifications_staff_write on public.customer_notifications for all
   using (public.has_any_role(array['owner','admin','dispatcher']))
   with check (public.has_any_role(array['owner','admin','dispatcher']));
 
@@ -138,7 +138,7 @@ begin
     when 'cancelled' then 'انلغى طلبك'
     else null end;
   if v_title is not null then
-    insert into public.notifications(account_id, kind, title, body, link, order_id)
+    insert into public.customer_notifications(account_id, kind, title, body, link, order_id)
     values (new.account_id, 'order', v_title, 'طلب رقم ' || new.ref, '/my-orders', new.id);
   end if;
   return new;
