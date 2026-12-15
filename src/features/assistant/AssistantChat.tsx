@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { Bot, MessageCircleMore, Send, X } from 'lucide-react';
@@ -33,6 +34,7 @@ const stop = (p?: { text: string; lat?: number | null; lng?: number | null }): S
 });
 
 export function AssistantChat() {
+  const { pathname } = useLocation();
   const { settings, categories, status } = useApp();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -154,10 +156,12 @@ export function AssistantChat() {
   }
 
   const last = lines[lines.length - 1];
+  // the store and cart pages have their own bottom bar
+  const hideFab = /^\/(store|cart)/.test(pathname);
 
   return (
     <>
-      {!open && (
+      {!open && !hideFab && (
         <button
           onClick={() => openAssistant()}
           aria-label="افتح المساعد"

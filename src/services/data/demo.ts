@@ -1,4 +1,10 @@
 import type {
+  CartOrderInput,
+  MerchantOrder,
+  MerchantOrderState,
+  OrderItem,
+  Product,
+  Store,
   AppNotification,
   AuditEntry,
   CustomerAccount,
@@ -41,6 +47,8 @@ import { resolveSchedule } from '@/features/booking/schema';
 const DB_KEY = 'wassilli.demo.db.v1';
 const SESSION_KEY = 'wassilli.demo.session';
 const CUSTOMER_KEY = 'wassilli.demo.customer';
+const MERCHANT_KEY = 'wassilli.demo.merchant';
+export const DEMO_MERCHANT = { phone: '0933000000', password: 'demo1234' };
 export const DEMO_CREDENTIALS = { email: 'demo@wassilli.app', password: 'demo1234' };
 
 interface DemoDb {
@@ -60,6 +68,9 @@ interface DemoDb {
   customers?: (CustomerAccount & { addresses: CustomerAddress[] })[];
   otps?: { phone: string; code: string; at: number; attempts: number }[];
   orderAccounts?: Record<string, string>;
+  products?: Product[];
+  merchantPasswords?: Record<string, string>;
+  marketSeeded?: boolean;
 }
 
 const DEMO_TAG = '[تجريبي]';
@@ -289,7 +300,7 @@ export function createDemoProvider(opts: { latency?: number } = {}): DataProvide
     return pub;
   };
 
-  return {
+  const api: DataProvider = {
     kind: 'demo',
     getSettings: () => withDb((db) => ({ ...db.settings, whatsappNumber: db.settings.whatsappNumber || DEFAULT_SETTINGS.whatsappNumber, contactPhone: db.settings.contactPhone || DEFAULT_SETTINGS.contactPhone }), 0),
     listCategories: (all = false) =>
@@ -654,7 +665,213 @@ export function createDemoProvider(opts: { latency?: number } = {}): DataProvide
         const map = extras(db).orderAccounts;
         return db.orders.filter((o) => map[o.id] === id).map(toGuestView);
       }, 120),
+  
+    // ---- marketplace ----
+    listStores: () => withDb((db) => market(db).merchants.filter((m) => m.active && m.listed !== false).map((m) => storeOf(db, m)).sort((a, b) => Number(b.isOpen) - Number(a.isOpen) || a.name.localeCompare(b.name, 'ar')), 80),
+    getStore: (id) =>
+      withDb((db) => {
+        const m = market(db).merchants.find((x) => x.id === id);
+        const own = !!m && canManage(m);
+        if (!m || (!own && !(m.active && m.listed !== false))) return null;
+        const products = (db.products || []).filter((p) => p.merchantId === m.id && (own || p.available)).sort((a, b) => a.sortOrder - b.sortOrder);
+        return { store: storeOf(db, m), products };
+      }, 80),
+    searchProducts: (q, limit = 20) =>
+      withDb((db) => {
+        const s = q.trim().toLowerCase();
+        if (!s) return [];
+        const live = new Map(market(db).merchants.filter((m) => m.active && m.listed !== false).map((m) => [m.id, m.name]));
+        return (db.products || [])
+          .filter((p) => p.available && live.has(p.merchantId) && (p.name.toLowerCase().includes(s) || p.section.toLowerCase().includes(s)))
+          .slice(0, limit)
+          .map((p) => ({ ...p, storeName: live.get(p.merchantId)! }));
+      }, 60),
+    async createCartOrder(input: CartOrderInput) {
+      const prep = await withDb((db) => {
+        const m = market(db).merchants.find((x) => x.id === input.storeId && x.active && x.listed !== false);
+        if (!m) throw new ValidationError('المتجر مو متاح حالياً');
+        if (m.isOpen === false) throw new ValidationError('المتجر مسكّر هلق');
+        if (!input.items.length) throw new ValidationError('السلة فاضية');
+        const items: OrderItem[] = input.items.map((i) => {
+          const p = (db.products || []).find((x) => x.id === i.productId && x.merchantId === m.id && x.available);
+          if (!p) throw new ValidationError('في منتج بالسلة صار مو متوفر');
+          if (!(i.qty >= 1 && i.qty <= 99)) throw new ValidationError('الكمية مو صحيحة');
+          return { productId: p.id, name: p.name, price: p.price, qty: i.qty };
+        });
+        return { m, items, total: items.reduce((t, i) => t + i.price * i.qty, 0) };
+      }, 0);
+      const res = await api.createOrder({
+        idempotencyKey: input.idempotencyKey,
+        website: input.website,
+        categoryId: null,
+        customRequest: `طلب من ${prep.m.name}`,
+        merchantPublicId: prep.m.publicId,
+        pickup: { name: '', phone: '', neighborhood: '', street: '', details: '' },
+        dropoff: { name: input.customer.name, phone: input.customer.phone, neighborhood: input.dropoff.neighborhood, street: input.dropoff.street, details: input.dropoff.details, lat: input.dropoff.lat, lng: input.dropoff.lng, instructions: input.dropoff.instructions },
+        schedule: { mode: 'asap' },
+        details: { description: prep.items.map((i) => `${i.name} × ${i.qty}`).join('، ').slice(0, 500), size: 'small', fragile: false, feePayer: 'customer', collectAmount: prep.total, storeName: prep.m.name, notes: input.notes || '' },
+        customer: input.customer,
+      });
+      if (!res.duplicate) {
+        await withDb((db) => {
+          const o = db.orders.find((x) => x.id === res.id);
+          if (o) Object.assign(o, { categoryName: 'طلب من متجر', categoryKind: 'shop', items: prep.items, itemsTotal: prep.total, merchantState: 'new' });
+        }, 0);
+      }
+      return { ...res, itemsTotal: prep.total };
+    },
+
+    merchantSignIn: (phone, password) =>
+      withDb((db) => {
+        const p = syrianMobile(phone);
+        const m = market(db).merchants.find((x) => x.loginPhone && x.loginPhone === p);
+        if (!m || extras2(db).merchantPasswords[m.id] !== password) throw new AuthError('الرقم أو كلمة السر غلط');
+        localStorage.setItem(MERCHANT_KEY, m.id);
+        return m;
+      }, 300),
+    merchantRegister: (r) =>
+      withDb((db) => {
+        const p = syrianMobile(r.phone);
+        if (!p) throw new ValidationError('اكتب رقم موبايل سوري صحيح (09XXXXXXXX)');
+        if (r.password.length < 6) throw new ValidationError('كلمة السر لازم تكون 6 أحرف أو أكتر');
+        if (r.storeName.trim().length < 2) throw new ValidationError('اكتب اسم المتجر');
+        if (market(db).merchants.some((m) => m.loginPhone === p)) throw new ValidationError('هالرقم مسجّل قبل، جرّب تسجيل الدخول');
+        const m: Merchant = { id: uuid(), publicId: randomToken(9), name: r.storeName.trim(), contactPerson: r.ownerName.trim(), phone: p, address: r.address.trim(), neighborhood: r.neighborhood.trim(), lat: null, lng: null, agreedRate: null, notes: '', active: true, listed: false, placeCategory: r.category || 'shop', isOpen: true, description: '', logoUrl: '', coverUrl: '', loginPhone: p, createdAt: new Date().toISOString() };
+        db.merchants.unshift(m);
+        extras2(db).merchantPasswords[m.id] = r.password;
+        syncMerchantPlace(db, m);
+        localStorage.setItem(MERCHANT_KEY, m.id);
+        return m;
+      }, 300),
+    currentMerchant: () =>
+      withDb((db) => {
+        const id = localStorage.getItem(MERCHANT_KEY);
+        return (id && market(db).merchants.find((m) => m.id === id)) || null;
+      }, 0),
+    merchantSignOut: async () => localStorage.removeItem(MERCHANT_KEY),
+
+    saveStoreProfile: (id, p) =>
+      withDb((db) => {
+        const m = market(db).merchants.find((x) => x.id === id);
+        if (!m || !canManage(m)) throw new AuthError();
+        if (p.name.trim().length < 2) throw new ValidationError('اكتب اسم المتجر');
+        Object.assign(m, { name: p.name.trim(), description: p.description, logoUrl: p.logoUrl, coverUrl: p.coverUrl, phone: p.phone, contactPerson: p.contactPerson, neighborhood: p.neighborhood, address: p.address, lat: p.lat, lng: p.lng, placeCategory: p.placeCategory, isOpen: p.isOpen });
+        syncMerchantPlace(db, m);
+        return m;
+      }),
+    listProducts: (merchantId) =>
+      withDb((db) => {
+        const m = market(db).merchants.find((x) => x.id === merchantId);
+        if (!m || !canManage(m)) throw new AuthError();
+        return (db.products || []).filter((p) => p.merchantId === merchantId).sort((a, b) => a.sortOrder - b.sortOrder);
+      }, 80),
+    saveProduct: (p) =>
+      withDb((db) => {
+        const m = market(db).merchants.find((x) => x.id === p.merchantId);
+        if (!m || !canManage(m)) throw new AuthError();
+        if (p.name.trim().length < 1) throw new ValidationError('اكتب اسم المنتج');
+        if (!(p.price >= 0)) throw new ValidationError('السعر مو صحيح');
+        const list = (db.products ||= []);
+        const v = { ...p, name: p.name.trim(), id: p.id || uuid() };
+        const i = list.findIndex((x) => x.id === v.id);
+        if (i >= 0) list[i] = v;
+        else list.push(v);
+        return v;
+      }),
+    deleteProduct: (id) =>
+      withDb((db) => {
+        const p = (db.products || []).find((x) => x.id === id);
+        const m = p && market(db).merchants.find((x) => x.id === p.merchantId);
+        if (!m || !canManage(m)) throw new AuthError();
+        db.products = (db.products || []).filter((x) => x.id !== id);
+      }),
+    listMerchantOrders: (merchantId) =>
+      withDb((db) => {
+        const id = merchantId || localStorage.getItem(MERCHANT_KEY);
+        const m = id ? market(db).merchants.find((x) => x.id === id) : undefined;
+        if (!m || !canManage(m)) throw new AuthError();
+        return db.orders
+          .filter((o) => o.merchantId === m.id && o.merchantState)
+          .map((o): MerchantOrder => ({ id: o.id, ref: o.ref, createdAt: o.createdAt, status: o.status, merchantState: o.merchantState!, items: o.items || [], itemsTotal: o.itemsTotal || 0, currency: o.currency, customerName: o.customer.name, notes: o.details.notes }));
+      }, 80),
+    setMerchantOrderState: (orderId, state: MerchantOrderState) =>
+      withDb((db) => {
+        const o = db.orders.find((x) => x.id === orderId);
+        const m = o ? market(db).merchants.find((x) => x.id === o.merchantId) : undefined;
+        if (!o || !m || !o.merchantState || !canManage(m)) throw new AuthError();
+        o.merchantState = state;
+      }),
+    setMerchantLogin: (merchantId, phone, password) =>
+      staff((db) => {
+        const p = syrianMobile(phone);
+        if (!p) throw new ValidationError('اكتب رقم موبايل سوري صحيح (09XXXXXXXX)');
+        if (password.length < 6) throw new ValidationError('كلمة السر لازم تكون 6 أحرف أو أكتر');
+        const m = market(db).merchants.find((x) => x.id === merchantId);
+        if (!m) throw new ValidationError('المتجر مو موجود');
+        if (market(db).merchants.some((x) => x.id !== m.id && x.loginPhone === p)) throw new ValidationError('هالرقم مستعمل لمتجر تاني');
+        m.loginPhone = p;
+        extras2(db).merchantPasswords[m.id] = password;
+      }),
+    uploadStoreImage: async (file) =>
+      await new Promise<string>((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result));
+        r.onerror = () => reject(new ValidationError('ما قدرنا نقرأ الصورة'));
+        r.readAsDataURL(file);
+      }),
   };
+  return api;
+}
+
+function canManage(m: Merchant) {
+  return !!localStorage.getItem(SESSION_KEY) || localStorage.getItem(MERCHANT_KEY) === m.id;
+}
+
+function extras2(db: DemoDb) {
+  db.merchantPasswords ||= {};
+  return db as DemoDb & { merchantPasswords: Record<string, string> };
+}
+
+function storeOf(db: DemoDb, m: Merchant): Store {
+  return {
+    id: m.id,
+    publicId: m.publicId,
+    name: m.name,
+    category: m.placeCategory || 'shop',
+    description: m.description || '',
+    logoUrl: m.logoUrl || '',
+    coverUrl: m.coverUrl || '',
+    neighborhood: m.neighborhood,
+    address: m.address,
+    isOpen: m.isOpen !== false,
+    productCount: (db.products || []).filter((p) => p.merchantId === m.id && p.available).length,
+  };
+}
+
+/** Adds clearly-labelled demo stores and products once (also to older demo data). */
+function market(db: DemoDb): DemoDb {
+  if (db.marketSeeded) return db;
+  db.marketSeeded = true;
+  db.products ||= [];
+  const products = db.products;
+  const addProducts = (merchantId: string, color: string, list: [string, string, number][]) =>
+    list.forEach(([n, section, price], i) => products.push({ id: uuid(), merchantId, name: n, description: 'منتج تجريبي', price, imageUrl: demoImage(color, n), section, available: true, sortOrder: i }));
+  const first = db.merchants[0];
+  if (first) {
+    Object.assign(first, { placeCategory: 'supermarket', listed: true, isOpen: true, description: 'سوبرماركت تجريبي للتجربة فقط', logoUrl: demoImage('#FF6B00', 'سوبرماركت'), coverUrl: demoImage('#17212B', 'سوبرماركت تجريبي'), loginPhone: syrianMobile(DEMO_MERCHANT.phone) });
+    extras2(db).merchantPasswords[first.id] = DEMO_MERCHANT.password;
+    syncMerchantPlace(db, first);
+    addProducts(first.id, '#FF6B00', [['رز ١ كيلو', 'مواد غذائية', 18000], ['زيت دوار الشمس', 'مواد غذائية', 32000], ['حليب', 'ألبان', 9000], ['لبنة', 'ألبان', 15000]]);
+  }
+  const mk = (name: string, cat: string, color: string, nb: string, list: [string, string, number][]) => {
+    const m: Merchant = { id: uuid(), publicId: 'demo-' + randomToken(6), name: `${name} ${DEMO_TAG}`, contactPerson: 'صاحب المتجر (تجريبي)', phone: '', address: 'عنوان تجريبي', neighborhood: nb, ...offset(Math.random() * 0.01 - 0.005, Math.random() * 0.01 - 0.005), agreedRate: null, notes: '', active: true, listed: true, placeCategory: cat, isOpen: true, description: `${name} — متجر تجريبي`, logoUrl: demoImage(color, name), coverUrl: demoImage(color, `${name} تجريبي`), isDemo: true, createdAt: new Date().toISOString() };
+    db.merchants.push(m);
+    syncMerchantPlace(db, m);
+    addProducts(m.id, color, list);
+  };
+  mk('صيدلية تجريبية', 'pharmacy', '#16A34A', 'حي تجريبي', [['سيتامول', 'أدوية', 6000], ['فيتامين C', 'فيتامينات', 25000], ['معقم يدين', 'عناية', 12000]]);
+  mk('مخبر تحاليل تجريبي', 'lab', '#2563EB', 'حي تجريبي آخر', [['تحليل سكر', 'تحاليل', 20000], ['تعداد دم كامل', 'تحاليل', 35000]]);
+  return db;
 }
 
 const ORDER_NOTIFY: Partial<Record<OrderStatus, string>> = {
