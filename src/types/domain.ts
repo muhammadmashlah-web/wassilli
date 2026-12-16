@@ -114,6 +114,10 @@ export interface Order {
   fee: number | null; // confirmed by courier, manual in Phase 1
   feePaid: boolean;
   collectedCash: boolean; // COD collected from recipient
+  /** Store orders: what was bought, and the store's preparation state. */
+  items?: OrderItem[];
+  itemsTotal?: number | null;
+  merchantState?: MerchantOrderState | null;
   currency: string;
   driverId?: UUID | null;
   whatsappOpenedAt?: ISODateTime | null;
@@ -215,6 +219,12 @@ export interface Merchant {
   listed?: boolean;
   isDemo?: boolean;
   createdAt: ISODateTime;
+  description?: string;
+  logoUrl?: string;
+  coverUrl?: string;
+  isOpen?: boolean;
+  /** Mobile number the store owner signs in with (empty = no login yet). */
+  loginPhone?: string | null;
 }
 
 export interface PublicMerchant {
@@ -360,4 +370,108 @@ export interface Promotion {
   endsAt?: ISODateTime | null;
   active: boolean;
   sortOrder: number;
+}
+
+// ---------- marketplace (stores, products, cart) ----------
+
+/** What a customer sees about a store. */
+export interface Store {
+  id: UUID;
+  publicId: string;
+  name: string;
+  /** Place category key (pharmacy, lab, supermarket…) */
+  category: string;
+  description: string;
+  logoUrl: string;
+  coverUrl: string;
+  neighborhood: string;
+  address: string;
+  isOpen: boolean;
+  productCount: number;
+}
+
+export interface Product {
+  id: UUID;
+  merchantId: UUID;
+  name: string;
+  description: string;
+  price: number;
+  imageUrl: string;
+  /** Section inside the store menu, e.g. "أدوية" or "عناية". */
+  section: string;
+  available: boolean;
+  sortOrder: number;
+}
+
+export interface CartItem {
+  productId: UUID;
+  name: string;
+  price: number;
+  imageUrl: string;
+  qty: number;
+}
+
+export interface Cart {
+  storeId: UUID;
+  storeName: string;
+  items: CartItem[];
+}
+
+export interface CartOrderInput {
+  idempotencyKey: string;
+  storeId: UUID;
+  items: { productId: UUID; qty: number }[];
+  customer: { name: string; phone: string };
+  dropoff: Pick<Stop, 'neighborhood' | 'street' | 'details' | 'lat' | 'lng' | 'instructions'>;
+  notes?: string;
+  website?: string;
+}
+
+export interface OrderItem {
+  productId?: UUID | null;
+  name: string;
+  price: number;
+  qty: number;
+}
+
+export type MerchantOrderState = 'new' | 'accepted' | 'ready' | 'rejected';
+
+/** An order as the store sees it (no customer phone or address: we deliver). */
+export interface MerchantOrder {
+  id: UUID;
+  ref: string;
+  createdAt: ISODateTime;
+  status: OrderStatus;
+  merchantState: MerchantOrderState;
+  items: OrderItem[];
+  itemsTotal: number;
+  currency: string;
+  customerName: string;
+  notes?: string | null;
+}
+
+/** Store profile fields the store owner (or admin) can edit. */
+export interface StoreProfile {
+  name: string;
+  description: string;
+  logoUrl: string;
+  coverUrl: string;
+  phone: string;
+  contactPerson: string;
+  neighborhood: string;
+  address: string;
+  lat: number | null;
+  lng: number | null;
+  placeCategory: string;
+  isOpen: boolean;
+}
+
+export interface MerchantRegistration {
+  phone: string;
+  password: string;
+  storeName: string;
+  ownerName: string;
+  category: string;
+  neighborhood: string;
+  address: string;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, Download, Pencil, Plus, QrCode, Store } from 'lucide-react';
+import { Check, Copy, Download, Pencil, Plus, QrCode, Settings2, Store } from 'lucide-react';
+import { Link } from 'react-router';
 import QRCode from 'qrcode';
 import { useApp, useProvider } from '@/app/AppContext';
 import type { LedgerEntry, Merchant, Order } from '@/types/domain';
@@ -45,12 +46,12 @@ export default function Merchants() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-[20px] font-extrabold">المحلات والتجار</h2>
+        <h2 className="text-[20px] font-extrabold">المتاجر والتجار</h2>
         <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setEdit(blank())}>
           محل جديد
         </Button>
       </div>
-      <p className="text-[13px] text-muted">لكل محل رابط حجز و QR خاص. الزبون أو المحل بيفتحه، وبيتعبّى عنوان الاستلام تلقائياً.</p>
+      <p className="text-[13px] text-muted">من هون بتتحكم بكل متجر: معلوماته، منتجاته، طلباته، ودخول صاحبه. لكل محل كمان رابط حجز و QR خاص.</p>
       {list.length === 0 && (
         <Card>
           <EmptyState icon={<Store className="size-8" />} title="ما في محلات لسا" />
@@ -76,6 +77,7 @@ export default function Merchants() {
                     {m.active && m.listed !== false && <Badge tone="success">ظاهر للزبائن</Badge>}
                     {m.active && m.listed === false && <Badge>مخفي عن الزبائن</Badge>}
                     {m.isDemo && <Badge tone="warning">تجريبي</Badge>}
+                    {m.loginPhone ? <Badge tone="info">عنده دخول</Badge> : <Badge>بدون دخول تاجر</Badge>}
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2 text-[12px]">
@@ -84,7 +86,31 @@ export default function Merchants() {
                   {m.agreedRate != null && <Badge tone="brand">سعر متفق: {formatMoney(m.agreedRate, settings.currency.label)}</Badge>}
                   {m.lat == null && <Badge tone="warning">بدون موقع عالخريطة</Badge>}
                 </div>
-                <div className="mt-3 grid grid-cols-3 gap-2">
+                {m.active && m.listed === false && m.loginPhone && (
+                  <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-amber-50 p-2.5">
+                    <span className="text-[13px] font-semibold text-amber-900">متجر جديد عم يستنى موافقتك</span>
+                    <Button
+                      size="sm"
+                      variant="success"
+                      icon={<Check className="size-4" />}
+                      onClick={async () => {
+                        try {
+                          await provider.saveMerchant({ ...m, listed: true });
+                          toast('صار المتجر ظاهر للزبائن');
+                          load();
+                        } catch (e) {
+                          toast((e as Error).message, 'error');
+                        }
+                      }}
+                    >
+                      وافق
+                    </Button>
+                  </div>
+                )}
+                <Link to={`/dashboard/stores/${m.id}`} className="mt-3 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-50 text-[14px] font-bold text-brand-dark">
+                  <Settings2 className="size-4" /> إدارة المتجر والمنتجات
+                </Link>
+                <div className="mt-2 grid grid-cols-3 gap-2">
                   <Button variant="outline" size="sm" icon={<QrCode className="size-4" />} onClick={() => showQr(m)}>
                     QR
                   </Button>

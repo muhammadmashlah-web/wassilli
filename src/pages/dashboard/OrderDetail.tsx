@@ -99,6 +99,31 @@ export default function OrderDetail() {
         <StopBlock title="التسليم" s={order.dropoff} color="#17212B" />
       </Card>
 
+      {order.items && order.items.length > 0 && (
+        <Card className="space-y-2 p-4 text-[14px]">
+          <div className="flex items-center justify-between">
+            <p className="font-bold">المنتجات المطلوبة من {order.pickup.name}</p>
+            {order.merchantState && (
+              <span className="chip bg-brand-50 text-brand-dark">{{ new: 'المتجر لسا ما شافه', accepted: 'المتجر عم يجهّزه', ready: 'جاهز بالمتجر', rejected: 'المتجر قال مو متوفر' }[order.merchantState]}</span>
+            )}
+          </div>
+          <ul className="space-y-1">
+            {order.items.map((i, k) => (
+              <li key={k} className="flex justify-between gap-2">
+                <span>
+                  {i.name} <b>× {i.qty}</b>
+                </span>
+                <span className="text-muted">{formatMoney(i.price * i.qty, settings.currency.label)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="flex justify-between border-t border-line pt-2 font-bold">
+            <span>حق المنتجات (بتاخده من الزبون وبتعطيه للمتجر)</span>
+            <span>{formatMoney(order.itemsTotal ?? 0, settings.currency.label)}</span>
+          </p>
+        </Card>
+      )}
+
       <Card className="space-y-2 p-4 text-[14px]">
         <p className="font-bold">التفاصيل</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">

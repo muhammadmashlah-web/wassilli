@@ -1,5 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
+  CartOrderInput,
+  MerchantOrder,
+  Product,
+  Store,
   AppNotification,
   BusinessSettings,
   CustomerAccount,
@@ -48,6 +52,13 @@ const MESSAGES: [RegExp, string][] = [
   [/invalid status transition/, 'ما فيك تنقل الطلب لهالحالة'],
   [/fee already paid/, 'الأجرة مدفوعة، ما فيك تغيّرها'],
   [/cannot cancel/, 'ما فيك تلغي الطلب بعد ما تأكد، تواصل معنا'],
+  [/store closed/, 'المتجر مسكّر هلق، جرّب بعدين'],
+  [/store unavailable/, 'المتجر مو متاح حالياً'],
+  [/product unavailable/, 'في منتج بالسلة صار مو متوفر، شيله وجرّب كمان مرة'],
+  [/cart empty/, 'السلة فاضية'],
+  [/invalid quantity/, 'الكمية مو صحيحة'],
+  [/dropoff location required/, 'اكتب عنوان التوصيل'],
+  [/invalid customer name|invalid recipient name/, 'اكتب اسمك'],
 ];
 function translate(msg: string) {
   for (const [re, ar] of MESSAGES) if (re.test(msg)) return ar;
@@ -79,7 +90,7 @@ function stopFromRow(r?: Row): Stop {
   };
 }
 
-const ORDER_SELECT = '*, order_stops(*), order_status_history(status, note, at, actor_label)';
+const ORDER_SELECT = '*, order_stops(*), order_status_history(status, note, at, actor_label), order_items(product_id, name, price, qty, created_at)';
 
 function orderFromRow(r: Row): Order {
   const stops: Row[] = r.order_stops || [];
@@ -110,13 +121,30 @@ function orderFromRow(r: Row): Order {
     driverId: r.driver_id,
     whatsappOpenedAt: r.whatsapp_opened_at,
     cancelReason: r.cancel_reason ?? undefined,
+    items: ((r.order_items || []) as Row[])
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+      .map((i) => ({ productId: i.product_id, name: i.name, price: Number(i.price), qty: i.qty })),
+    itemsTotal: r.items_total != null ? Number(r.items_total) : null,
+    merchantState: r.merchant_state ?? null,
   };
 }
 
 const catFromRow = (r: Row): ServiceCategory => ({ id: r.id, name: r.name, description: r.description ?? '', icon: r.icon, kind: r.kind, active: r.active, sortOrder: r.sort_order });
 const placeFromRow = (r: Row): Place => ({ id: r.id, nameAr: r.name_ar, nameEn: r.name_en ?? '', category: r.category, address: r.address, neighborhood: r.neighborhood ?? '', lat: r.lat, lng: r.lng, phone: r.phone ?? '', openingHours: r.opening_hours ?? '', verification: r.verification, lastVerifiedAt: r.last_verified_at, mapsUrl: r.maps_url ?? '', merchantId: r.merchant_id ?? null, listed: r.listed ?? true });
 const placeCatFromRow = (r: Row): PlaceCategoryDef => ({ id: r.id, name: r.name, icon: r.icon, sortOrder: r.sort_order, active: r.active });
-const merchantFromRow = (r: Row): Merchant => ({ id: r.id, publicId: r.public_id, name: r.name, contactPerson: r.contact_person, phone: r.phone, address: r.address, neighborhood: r.neighborhood, lat: r.lat, lng: r.lng, agreedRate: r.agreed_rate != null ? Number(r.agreed_rate) : null, notes: r.notes ?? '', active: r.active, placeCategory: r.place_category ?? 'shop', listed: r.listed ?? true, createdAt: r.created_at });
+const merchantFromRow = (r: Row): Merchant => ({ id: r.id, publicId: r.public_id, name: r.name, contactPerson: r.contact_person, phone: r.phone, address: r.address, neighborhood: r.neighborhood, lat: r.lat, lng: r.lng, agreedRate: r.agreed_rate != null ? Number(r.agreed_rate) : null, notes: r.notes ?? '', active: r.active, placeCategory: r.place_category ?? 'shop', listed: r.listed ?? true, createdAt: r.created_at, description: r.description ?? '', logoUrl: r.logo_url ?? '', coverUrl: r.cover_url ?? '', isOpen: r.is_open ?? true, loginPhone: r.login_phone ?? null });
+const productFromRow = (r: Row): Product => ({ id: r.id, merchantId: r.merchant_id, name: r.name, description: r.description ?? '', price: Number(r.price), imageUrl: r.image_url ?? '', section: r.section ?? '', available: r.available, sortOrder: r.sort_order ?? 0 });
+const storeFromJson = (r: Row): Store => ({ id: r.id, publicId: r.publicId, name: r.name, category: r.category ?? 'shop', description: r.description ?? '', logoUrl: r.logoUrl ?? '', coverUrl: r.coverUrl ?? '', neighborhood: r.neighborhood ?? '', address: r.address ?? '', isOpen: r.isOpen !== false, productCount: Number(r.productCount ?? 0) });
+const MERCHANT_ERRORS: Record<string, string> = {
+  invalid_phone: 'اكتب رقم موبايل سوري صحيح (09XXXXXXXX)',
+  weak_password: 'كلمة السر لازم تكون 6 أحرف أو أكتر',
+  store_name: 'اكتب اسم المتجر',
+  phone_taken: 'هالرقم مسجّل لمتجر قبل. جرّب تسجيل الدخول',
+  rate_limited: 'جرّبت كتير. استنى شوي',
+  forbidden: 'ما عندك صلاحية',
+  not_found: 'المتجر مو موجود',
+};
+const merchantEmail = (phone: string) => `m${phone}@merchant.wassilli.app`;
 const driverFromRow = (r: Row): Driver => ({ id: r.id, name: r.name, phone: r.phone, availability: r.availability, active: r.active, vehicle: r.vehicle });
 
 const promoFromRow = (r: Row): Promotion => ({ id: r.id, kind: r.kind, title: r.title, subtitle: r.subtitle, imageUrl: r.image_url, linkUrl: r.link_url, placeId: r.place_id, priceText: r.price_text, startsAt: r.starts_at, endsAt: r.ends_at, active: r.active, sortOrder: r.sort_order });
@@ -183,6 +211,44 @@ export async function createSupabaseProvider(): Promise<DataProvider> {
       throw new ValidationError(OTP_ERRORS[payload.error] || 'صار خطأ، جرّب كمان مرة');
     }
     return payload as Row;
+  }
+
+  async function merchantAccount(body: Record<string, string>) {
+    const { data, error } = await sb.functions.invoke('merchant-account', { body });
+    let payload: Row | null = data as Row | null;
+    if (error) {
+      try {
+        payload = await (error as any).context?.json?.();
+      } catch {
+        payload = null;
+      }
+      if (!payload) throw new NetworkError(String(error.message || error));
+    }
+    if (payload?.error) {
+      if (payload.error === 'rate_limited') throw new RateLimitError();
+      throw new ValidationError(MERCHANT_ERRORS[payload.error] || 'صار خطأ، جرّب كمان مرة');
+    }
+    return payload as Row;
+  }
+  async function myMerchant(): Promise<Merchant | null> {
+    const { data } = await sb.auth.getSession();
+    const u = data.session?.user;
+    if (!u) return null;
+    const r = (await run(sb.from('merchants').select('*').eq('owner_user_id', u.id).maybeSingle())) as Row | null;
+    return r ? merchantFromRow(r) : null;
+  }
+  async function signInMerchant(phone: string, password: string) {
+    const { syrianMobile } = await import('@/utils/phone');
+    const p = syrianMobile(phone);
+    if (!p) throw new ValidationError(MERCHANT_ERRORS.invalid_phone);
+    const { error } = await sb.auth.signInWithPassword({ email: merchantEmail(p), password });
+    if (error) throw new AuthError(/fetch/i.test(error.message) ? 'ما في اتصال' : 'الرقم أو كلمة السر غلط');
+    const m = await myMerchant();
+    if (!m) {
+      await sb.auth.signOut();
+      throw new AuthError('هالحساب مو مربوط بمتجر');
+    }
+    return m;
   }
 
   const getOrder = async (id: string) => {
@@ -487,6 +553,101 @@ export async function createSupabaseProvider(): Promise<DataProvider> {
     async getMyOrders() {
       if (!(await customer())) return [];
       return ((await run(sb.rpc('get_my_orders'))) as GuestOrderView[]) || [];
+    },
+
+    // ---- marketplace ----
+    async listStores() {
+      return (((await run(sb.rpc('list_stores'))) as Row[]) || []).map(storeFromJson);
+    },
+    async getStore(id) {
+      const s = (await run(sb.rpc('get_store', { p_id: id }))) as Row | null;
+      if (!s) return null;
+      const products = ((await run(sb.from('products').select('*').eq('merchant_id', id).order('sort_order').order('name').limit(500))) as Row[]).map(productFromRow);
+      return { store: storeFromJson(s), products };
+    },
+    async searchProducts(query, limit = 20) {
+      const s = query.trim().replace(/[%_,()]/g, ' ');
+      if (!s) return [];
+      const [rows, stores] = await Promise.all([
+        run(sb.from('products').select('*').eq('available', true).or(`name.ilike.%${s}%,section.ilike.%${s}%`).limit(limit * 2)) as Promise<Row[]>,
+        run(sb.rpc('list_stores')).then((r) => ((r as Row[]) || []).map(storeFromJson)),
+      ]);
+      const names = new Map(stores.map((x) => [x.id, x.name]));
+      return rows.map(productFromRow).filter((p) => names.has(p.merchantId)).slice(0, limit).map((p) => ({ ...p, storeName: names.get(p.merchantId)! }));
+    },
+    async createCartOrder(input: CartOrderInput) {
+      const res = (await run(sb.rpc('create_cart_order', { p: input }))) as Row;
+      const now = new Date().toISOString();
+      const order: Order = {
+        id: res.id,
+        ref: res.ref,
+        createdAt: now,
+        updatedAt: now,
+        categoryId: null,
+        categoryName: 'طلب من متجر',
+        categoryKind: 'shop',
+        pickup: { name: '', phone: '', neighborhood: '', street: '', details: '' },
+        dropoff: { name: input.customer.name, phone: input.customer.phone, neighborhood: input.dropoff.neighborhood, street: input.dropoff.street, details: input.dropoff.details },
+        schedule: { mode: 'asap', pickupStart: null, pickupEnd: null, deadlineAt: null },
+        details: { description: '', size: 'small', fragile: false, feePayer: 'customer', notes: input.notes },
+        customer: input.customer,
+        status: 'pending',
+        history: [{ status: 'pending', at: now }],
+        fee: null,
+        feePaid: false,
+        collectedCash: false,
+        currency: '',
+      };
+      return { id: res.id, ref: res.ref, accessToken: res.accessToken, duplicate: !!res.duplicate, order, itemsTotal: Number(res.itemsTotal ?? 0) };
+    },
+
+    merchantSignIn: signInMerchant,
+    async merchantRegister(r) {
+      await merchantAccount({ action: 'register', ...r });
+      return signInMerchant(r.phone, r.password);
+    },
+    currentMerchant: () => myMerchant().catch(() => null),
+    async merchantSignOut() {
+      await sb.auth.signOut();
+    },
+    async saveStoreProfile(id, p) {
+      if (p.name.trim().length < 2) throw new ValidationError('اكتب اسم المتجر');
+      const row = { name: p.name.trim().slice(0, 120), description: p.description.trim().slice(0, 1000), logo_url: p.logoUrl, cover_url: p.coverUrl, phone: p.phone.trim(), contact_person: p.contactPerson.trim(), neighborhood: p.neighborhood.trim(), address: p.address.trim(), lat: p.lat, lng: p.lng, place_category: p.placeCategory || 'shop', is_open: p.isOpen };
+      return merchantFromRow((await run(sb.from('merchants').update(row).eq('id', id).select().single())) as Row);
+    },
+    async listProducts(merchantId) {
+      return ((await run(sb.from('products').select('*').eq('merchant_id', merchantId).order('sort_order').order('name'))) as Row[]).map(productFromRow);
+    },
+    async saveProduct(p) {
+      if (!p.name.trim()) throw new ValidationError('اكتب اسم المنتج');
+      if (!(p.price >= 0)) throw new ValidationError('السعر مو صحيح');
+      const row = { merchant_id: p.merchantId, name: p.name.trim().slice(0, 120), description: p.description.trim().slice(0, 1000), price: p.price, image_url: p.imageUrl, section: p.section.trim().slice(0, 60), available: p.available, sort_order: p.sortOrder, updated_at: new Date().toISOString() };
+      const r = p.id ? ((await run(sb.from('products').update(row).eq('id', p.id).select().single())) as Row) : ((await run(sb.from('products').insert(row).select().single())) as Row);
+      return productFromRow(r);
+    },
+    async deleteProduct(id) {
+      await run(sb.from('products').delete().eq('id', id));
+    },
+    async listMerchantOrders(merchantId) {
+      const rows = ((await run(sb.rpc('merchant_orders', { p_merchant: merchantId ?? null }))) as Row[]) || [];
+      return rows.map((r): MerchantOrder => ({ ...(r as MerchantOrder), itemsTotal: Number(r.itemsTotal ?? 0), items: (r.items || []).map((i: Row) => ({ ...i, price: Number(i.price) })) }));
+    },
+    async setMerchantOrderState(orderId, state) {
+      await run(sb.rpc('merchant_set_state', { p_order: orderId, p_state: state }));
+    },
+    async setMerchantLogin(merchantId, phone, password) {
+      await merchantAccount({ action: 'set_login', merchantId, phone, password });
+    },
+    async uploadStoreImage(file, name) {
+      const { data } = await sb.auth.getSession();
+      const uid = data.session?.user.id;
+      const mine = uid ? await myMerchant() : null;
+      const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+      const base = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${name.replace(/[^a-z0-9]/gi, '').slice(0, 20) || 'img'}.${ext}`;
+      const path = mine ? `m/${uid}/${base}` : `stores/${base}`;
+      const { error } = await sb.storage.from('media').upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
+      if (error) throw mapError(error);
+      return sb.storage.from('media').getPublicUrl(path).data.publicUrl;
     },
   };
 }

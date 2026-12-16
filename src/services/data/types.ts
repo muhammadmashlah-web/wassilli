@@ -1,4 +1,11 @@
 import type {
+  CartOrderInput,
+  MerchantOrder,
+  MerchantOrderState,
+  MerchantRegistration,
+  Product,
+  Store,
+  StoreProfile,
   AppNotification,
   AuditEntry,
   CustomerAccount,
@@ -141,4 +148,33 @@ export interface DataProvider {
   deleteAddress(id: string): Promise<void>;
   /** Orders placed while signed in (any device). */
   getMyOrders(): Promise<GuestOrderView[]>;
+
+  // ---- marketplace: public ----
+  /** Listed, active stores (customers see only these). */
+  listStores(): Promise<Store[]>;
+  /** A store and its available products (owner/admin also see hidden ones). */
+  getStore(id: string): Promise<{ store: Store; products: Product[] } | null>;
+  /** Search products across all listed stores. */
+  searchProducts(query: string, limit?: number): Promise<(Product & { storeName: string })[]>;
+  createCartOrder(input: CartOrderInput): Promise<CreatedOrder & { itemsTotal: number }>;
+
+  // ---- marketplace: store owner (merchant) ----
+  merchantSignIn(phone: string, password: string): Promise<Merchant>;
+  merchantRegister(r: MerchantRegistration): Promise<Merchant>;
+  /** The store of the signed-in merchant, or null. */
+  currentMerchant(): Promise<Merchant | null>;
+  merchantSignOut(): Promise<void>;
+
+  // ---- marketplace: shared by store owner and admin (the backend checks who may) ----
+  saveStoreProfile(merchantId: string, p: StoreProfile): Promise<Merchant>;
+  listProducts(merchantId: string): Promise<Product[]>;
+  saveProduct(p: Product): Promise<Product>;
+  deleteProduct(id: string): Promise<void>;
+  listMerchantOrders(merchantId?: string): Promise<MerchantOrder[]>;
+  setMerchantOrderState(orderId: string, state: MerchantOrderState): Promise<void>;
+  /** Admin: create or reset the store owner's login. */
+  setMerchantLogin(merchantId: string, phone: string, password: string): Promise<void>;
+  /** Store owner: upload an image (logo, cover, product photo). */
+  uploadStoreImage(file: Blob, name: string): Promise<string>;
 }
+

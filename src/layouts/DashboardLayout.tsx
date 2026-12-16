@@ -19,7 +19,7 @@ const NAV = [
 const MORE = [
   { to: '/dashboard/settings', label: 'إعدادات الشغل', icon: Settings },
   { to: '/dashboard/categories', label: 'أنواع الخدمات', icon: Tags },
-  { to: '/dashboard/merchants', label: 'المحلات والتجار', icon: Store },
+  { to: '/dashboard/merchants', label: 'المتاجر والمنتجات', icon: Store },
   { to: '/dashboard/promotions', label: 'البانرات والعروض', icon: Images },
   { to: '/dashboard/notifications', label: 'إرسال إشعارات', icon: BellRing },
   { to: '/dashboard/places', label: 'دليل الأماكن', icon: MapPinned },
